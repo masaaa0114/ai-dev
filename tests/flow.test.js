@@ -188,3 +188,68 @@ test("ai-dev を使っていないプロジェクトでは何もしない", () =
   const r = h.hook(root, "pre-tool.js", { tool_name: "Bash", tool_input: { command: "git push" } });
   assert.equal(r.denied, false);
 });
+
+// 要望書から tasks まで、承認しながら進める（テンプレートのままでも、つながりはそろっている）。
+function approveUntil(root, phase) {
+  for (const p of ["request", "requirements", "spec", "plan", "tasks"]) {
+    if (p !== "request") assert.equal(h.node(root, "state.js", ["start"]).code, 0, `${p} を始められる`);
+    if (p === phase) return;
+    assert.equal(h.ask(root, "001", p).denied, false, `${p} の承認を求められる`);
+    h.answer(root, "001", p, "承認");
+  }
+}
+
+const TASKS = "specs/001-login/tasks.md";
+
+test("spec・plan・tasks: 順に始められ、承認のたびに trace.md ができる", () => {
+  const root = newFeature();
+  approveUntil(root, "tasks");
+  for (const f of ["spec.md", "plan.md", "tasks.md", "trace.md"]) assert.ok(fs.existsSync(path.join(root, "specs/001-login", f)), f);
+  const t = h.read(root, "specs/001-login/trace.md");
+  assert.match(t, /\| 001-REQ-01 \| Must \| 001-AC-01-01<br>001-AC-01-02<br>001-AC-01-03 \| 001-SPEC-01 \|/);
+  assert.ok(!fs.existsSync(path.join(root, "specs/001-login/decisions.md")), "機能ごとの decisions.md は作らない");
+});
+
+test("tasks: AC を扱うタスクがなければ承認を求められない。直せば求められる", () => {
+  const root = newFeature();
+  approveUntil(root, "tasks");
+  const ng = h.ask(root, "001", "tasks");
+  assert.equal(ng.denied, true);
+  assert.match(ng.reason, /漏れ: 001-AC-01-01 を扱うタスクがありません/);
+  const file = path.join(root, TASKS);
+  const text = fs.readFileSync(file, "utf8").replace(
+    "| 001-T-01 | | | | | なし |",
+    "| 001-T-01 | 表示 | 001-AC-01-01<br>001-AC-01-02<br>001-AC-01-03 | 001-SPEC-01 | tests/a.test.js | なし |",
+  );
+  fs.writeFileSync(file, text);
+  assert.equal(h.ask(root, "001", "tasks").denied, false);
+  const r = h.node(root, "state.js", ["trace"]);
+  assert.equal(r.code, 0);
+  assert.match(r.out, /問題 0件/);
+  h.answer(root, "001", "tasks", "承認");
+  assert.match(h.read(root, "specs/001-login/trace.md"), /001-T-01/);
+  assert.equal(h.node(root, "state.js", ["start"]).code, 1, "実装の工程はまだ作られていない");
+});
+
+test("state.js trace: 問題があれば終了コード 1 で一覧を出す", () => {
+  const root = newFeature();
+  approveUntil(root, "tasks");
+  const r = h.node(root, "state.js", ["trace"]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /問題（直すまで承認できません）/);
+});
+
+test("trace.md は直接編集できない", () => {
+  const root = newFeature();
+  const r = h.hook(root, "pre-tool.js", { tool_name: "Write", tool_input: { file_path: path.join(root, "specs/001-login/trace.md"), content: "x" } });
+  assert.equal(r.denied, true);
+});
+
+test("サブエージェントは状態を変える state.js の命令を使えない（見るだけの命令は使える）", () => {
+  const root = newFeature();
+  const bash = (command) => h.hook(root, "pre-tool.js", { tool_name: "Bash", agent_id: "a1", tool_input: { command } }).denied;
+  assert.equal(bash('node "/x/scripts/state.js" start'), true);
+  assert.equal(bash("node /x/scripts/state.js note --done a"), true);
+  assert.equal(bash('node "/x/scripts/state.js" trace'), false);
+  assert.equal(bash("node /x/scripts/state.js show"), false);
+});

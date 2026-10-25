@@ -1,6 +1,7 @@
 // PostToolUse（AskUserQuestion）: 人が選んだ答えを state.json に記録する。
 // 承認を書けるのは、このフックだけ。
 const c = require("../lib/common");
+const trace = require("../lib/trace");
 const { readInput, addContext, logError } = require("../lib/hookio");
 
 const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
@@ -20,7 +21,7 @@ async function main() {
       if (!m) continue;
       const answer = answers[q.question];
       if (typeof answer !== "string") continue;
-      notes.push(apply(state, m[1], m[2], answer));
+      notes.push(apply(root, state, m[1], m[2], answer));
     }
     if (notes.length === 0) return;
     c.saveState(root, state);
@@ -30,7 +31,7 @@ async function main() {
   }
 }
 
-function apply(state, num, phase, answer) {
+function apply(root, state, num, phase, answer) {
   const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
   const f = id && state.features[id];
   if (!f) return `[ai-dev] 機能 ${num} が見つからないため、記録しませんでした。`;
@@ -44,7 +45,10 @@ function apply(state, num, phase, answer) {
     f.phase = next || phase;
     f.status = next ? "not_started" : "done";
     f.resume_note = null;
-    return `[ai-dev] ${id} の${label}を「承認」として記録しました。成果物は凍結されました。次の工程: ${next ? c.PHASE_LABELS[next] : "なし（完了）"}。`;
+    // 承認した時点のつながりを trace.md に残す（承認のコミットに入る）。
+    const r = trace.traceFeature(root, id, phase);
+    if (r) trace.writeTraceMd(root, id, phase, r);
+    return `[ai-dev] ${id} の${label}を「承認」として記録しました。成果物は凍結されました。${r ? "trace.md を更新しました。" : ""}次の工程: ${next ? c.PHASE_LABELS[next] : "なし（完了）"}。`;
   }
   if (decision === "reject") {
     // 差し戻し: 1つ前の工程に戻り、その工程から後ろの承認を取り消す（凍結が解ける）。
@@ -54,7 +58,7 @@ function apply(state, num, phase, answer) {
     f.approved = f.approved.filter((p) => c.PHASES.indexOf(p) < i);
     f.phase = back;
     f.status = "in_progress";
-    return `[ai-dev] ${id} の${label}を「差し戻し」として記録しました。${c.PHASE_LABELS[back]}の工程に戻り、凍結を解きました。理由と没案を decisions.md に書いてください。`;
+    return `[ai-dev] ${id} の${label}を「差し戻し」として記録しました。${c.PHASE_LABELS[back]}の工程に戻り、凍結を解きました。理由と没案を、戻った工程の成果物の決定ログに書いてください。`;
   }
   if (decision === "pause") {
     f.status = "paused";

@@ -6,11 +6,13 @@
 //   node state.js start                今の工程を始める（テンプレートをコピーして「作業中」にする）
 //   node state.js note --done X --next Y [--open Q]...   中断メモを残す
 //   node state.js switch <機能ID>      作業する機能を切り替える
+//   node state.js trace                今の工程の時点でトレースを確かめ、specs/<機能ID>/trace.md を作る（問題があれば終了コード 1）
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const c = require("./lib/common");
 const { render, checkLock } = require("./lib/lock");
+const trace = require("./lib/trace");
 
 function fail(msg) {
   console.error(`[ai-dev] ${msg}`);
@@ -54,7 +56,6 @@ function cmdNew(root, slug) {
   state.features[id] = { phase: "request", status: "in_progress", approved: [], resume_note: null, history: [] };
   state.current = id;
   const dest = copyTemplate(root, id, "request");
-  fs.writeFileSync(path.join(root, "specs", id, "decisions.md"), `# 決定事項：${id}\n\n| 日付 | 工程 | 決定 | 理由 | 没案 |\n| --- | --- | --- | --- | --- |\n`);
   c.saveState(root, state);
 
   const config = c.loadConfig(root);
@@ -99,6 +100,18 @@ function cmdSwitch(root, id) {
   console.log(`[ai-dev] 作業する機能を ${id} にしました。`);
 }
 
+function cmdTrace(root) {
+  const state = c.loadState(root);
+  const f = currentFeature(root, state);
+  const r = trace.traceFeature(root, state.current, f.phase);
+  if (!r) return console.log(`[ai-dev] ${c.PHASE_LABELS[f.phase]}の工程では、トレースで確かめるものはまだありません。`);
+  const dest = trace.writeTraceMd(root, state.current, f.phase, r);
+  console.log(`[ai-dev] トレース（${c.PHASE_LABELS[f.phase]}の時点）: 問題 ${r.errors.length}件 / 警告 ${r.warnings.length}件。${c.relFromRoot(root, dest)} を作りました。`);
+  if (r.errors.length) console.log(`問題（直すまで承認できません）:\n- ${r.errors.join("\n- ")}`);
+  if (r.warnings.length) console.log(`警告（人が判断します）:\n- ${r.warnings.join("\n- ")}`);
+  if (r.errors.length) process.exitCode = 1;
+}
+
 function cmdShow(root) {
   const state = c.loadState(root);
   const ids = Object.keys(state.features).sort();
@@ -138,4 +151,5 @@ else if (cmd === "new") cmdNew(root, args[0]);
 else if (cmd === "start") cmdStart(root);
 else if (cmd === "note") cmdNote(root, args);
 else if (cmd === "switch") cmdSwitch(root, args[0]);
-else fail("使い方: state.js show | new <slug> | start | note --done X --next Y [--open Q] | switch <機能ID>");
+else if (cmd === "trace") cmdTrace(root);
+else fail("使い方: state.js show | new <slug> | start | note --done X --next Y [--open Q] | switch <機能ID> | trace");

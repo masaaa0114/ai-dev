@@ -1,0 +1,212 @@
+// トレーサビリティ: REQ → AC・SPEC → タスク のつながりを成果物の表から読み取り、確かめる（6-4、8-6）。
+// 重いもの（漏れ・リンク切れ・ID の重複や形の間違い・タスクの循環）は errors、
+// 人が判断するもの（孤立・出どころタグの引き継ぎ）は warnings に入れる。
+const fs = require("fs");
+const path = require("path");
+const c = require("./common");
+
+// ID を定義する表（成果物のファイル・EDIT の範囲）。この表の1列目が ID の行だけを読む。
+const KINDS = {
+  REQ: { file: "requirements.md", block: "functional", phase: "requirements", label: "機能要件" },
+  AC: { file: "requirements.md", block: "acceptance", phase: "requirements", label: "受け入れ条件" },
+  SPEC: { file: "spec.md", block: "behaviors", phase: "spec", label: "振る舞い" },
+  T: { file: "tasks.md", block: "tasks", phase: "tasks", label: "タスク" },
+};
+// ID を定義はしないが、リンク切れを確かめる表。
+const REF_BLOCKS = [{ file: "plan.md", block: "files", phase: "plan", label: "作る・変えるファイルの表" }];
+
+const TRACE_FILES = ["requirements.md", "spec.md", "plan.md", "tasks.md"];
+const ID_ANY = /\b\d{3}-(?:REQ|AC|SPEC|T)-\d+(?:-\d+)?\b/g;
+const ID_FULL = /^(\d{3})-(REQ|AC|SPEC|T)-(\d+(?:-\d+)?)$/;
+const TAG = /\[(確定|推定|要確認)\]/;
+const TAG_RANK = { 要確認: 0, 推定: 1, 確定: 2 };
+
+function editBlock(text, name) {
+  const m = text.match(new RegExp(`<!-- EDIT:${name} -->([\\s\\S]*?)<!-- /EDIT:${name} -->`));
+  return m ? m[1] : "";
+}
+
+// Markdown の表を { headers, rows } にする。区切りの行（---）は飛ばす。
+function parseTable(block) {
+  const lines = block.split(/\r?\n/).filter((l) => l.trim().startsWith("|"));
+  const cells = (l) =>
+    l
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/(?<!\\)\|$/, "")
+      .split(/(?<!\\)\|/)
+      .map((s) => s.trim());
+  const rows = lines.map(cells).filter((r) => !r.every((s) => /^:?-{3,}:?$/.test(s) || s === ""));
+  if (rows.length === 0) return { headers: [], rows: [] };
+  return { headers: rows[0], rows: rows.slice(1) };
+}
+
+function included(phase, upTo) {
+  return c.PHASES.indexOf(phase) <= c.PHASES.indexOf(upTo);
+}
+
+function kindOf(id) {
+  const m = id.match(ID_FULL);
+  return m ? m[2] : null;
+}
+
+function idOk(id) {
+  const m = id.match(ID_FULL);
+  if (!m) return false;
+  return m[2] === "AC" ? /^\d{2,}-\d{2,}$/.test(m[3]) : /^\d{2,}$/.test(m[3]);
+}
+
+// docs: { "requirements.md": 本文, ... }、upTo: どの工程の承認の時点として確かめるか、num: 機能の番号。
+function analyze(docs, upTo, num) {
+  const items = new Map();
+  const errors = [];
+  const warnings = [];
+  const refRows = [];
+
+  for (const [kind, def] of Object.entries(KINDS)) {
+    if (!included(def.phase, upTo) || docs[def.file] === undefined) continue;
+    const { headers, rows } = parseTable(editBlock(docs[def.file], def.block));
+    const tagCol = headers.indexOf("出どころ");
+    const prioCol = headers.indexOf("優先度");
+    for (const row of rows) {
+      const id = row[0];
+      if (!id) continue;
+      const where = `${def.file} の${def.label}`;
+      if (!idOk(id) || kindOf(id) !== kind) {
+        errors.push(`ID の形が違います: ${id}（${where}。${kind} は ${example(kind, num)} の形です）`);
+        continue;
+      }
+      if (id.slice(0, 3) !== num) {
+        errors.push(`機能の番号が違います: ${id}（${where}。この機能は ${num} です）`);
+        continue;
+      }
+      if (items.has(id)) {
+        errors.push(`ID が重なっています: ${id}（${where}）`);
+        continue;
+      }
+      const refs = [...new Set(row.slice(1).join(" ").match(ID_ANY) || [])].filter((r) => r !== id);
+      const tagM = tagCol >= 0 ? (row[tagCol] || "").match(TAG) : null;
+      items.set(id, { id, kind, refs, tag: tagM ? tagM[1] : null, priority: prioCol >= 0 ? row[prioCol] || "" : "", where });
+    }
+  }
+  for (const rb of REF_BLOCKS) {
+    if (!included(rb.phase, upTo) || docs[rb.file] === undefined) continue;
+    for (const row of parseTable(editBlock(docs[rb.file], rb.block)).rows) {
+      refRows.push({ where: `${rb.file} の${rb.label}`, refs: [...new Set(row.join(" ").match(ID_ANY) || [])] });
+    }
+  }
+
+  // リンク切れ: 参照している ID が定義されていない。
+  for (const it of items.values()) {
+    for (const r of it.refs) if (!items.has(r)) errors.push(`リンク切れ: ${it.id} が参照している ${r} がありません`);
+  }
+  for (const rr of refRows) {
+    for (const r of rr.refs) if (!items.has(r)) errors.push(`リンク切れ: ${rr.where} が参照している ${r} がありません`);
+  }
+
+  const all = (kind) => [...items.values()].filter((it) => it.kind === kind);
+  const referrers = (id, kind) => all(kind).filter((it) => it.refs.includes(id));
+  const active = (req) => !/won'?t/i.test(req.priority);
+  const has = (kind) => included(KINDS[kind].phase, upTo) && docs[KINDS[kind].file] !== undefined;
+
+  // 漏れ（止める）と孤立（警告）。
+  if (has("AC")) {
+    for (const req of all("REQ").filter(active)) if (referrers(req.id, "AC").length === 0) errors.push(`漏れ: ${req.id} に受け入れ条件（AC）がありません`);
+    for (const ac of all("AC")) if (!ac.refs.some((r) => kindOf(r) === "REQ")) warnings.push(`孤立: ${ac.id} はどの REQ にもつながっていません`);
+  }
+  if (has("SPEC")) {
+    for (const req of all("REQ").filter(active)) if (referrers(req.id, "SPEC").length === 0) errors.push(`漏れ: ${req.id} を満たす振る舞い（SPEC）がありません`);
+    for (const sp of all("SPEC")) if (!sp.refs.some((r) => kindOf(r) === "REQ")) warnings.push(`孤立: ${sp.id} はどの REQ にもつながっていません`);
+  }
+  if (has("T")) {
+    for (const ac of all("AC")) if (referrers(ac.id, "T").length === 0) errors.push(`漏れ: ${ac.id} を扱うタスクがありません`);
+    for (const sp of all("SPEC")) if (referrers(sp.id, "T").length === 0) errors.push(`漏れ: ${sp.id} を扱うタスクがありません`);
+    for (const t of all("T")) if (!t.refs.some((r) => ["AC", "SPEC"].includes(kindOf(r)))) warnings.push(`孤立: ${t.id} はどの AC・SPEC にもつながっていません`);
+    const cycle = findCycle(all("T"));
+    if (cycle) errors.push(`タスクの順番が循環しています: ${cycle.join(" → ")}`);
+  }
+
+  // 出どころタグの引き継ぎ: 元の REQ より強いタグ（例: 元が [推定] なのに [確定]）は警告。
+  for (const it of items.values()) {
+    if (!it.tag) continue;
+    for (const r of it.refs) {
+      const parent = items.get(r);
+      if (!parent || parent.kind !== "REQ" || it.kind === "REQ" || !parent.tag) continue;
+      if (TAG_RANK[it.tag] > TAG_RANK[parent.tag]) warnings.push(`タグの引き継ぎ: ${it.id} は [${it.tag}] ですが、元の ${parent.id} は [${parent.tag}] です`);
+    }
+  }
+
+  return { errors: [...new Set(errors)], warnings: [...new Set(warnings)], items };
+}
+
+function example(kind, num) {
+  return kind === "AC" ? `${num}-AC-01-01` : `${num}-${kind}-01`;
+}
+
+// タスクが「先に終わらせるタスク」として参照し合う順番に、循環がないかを見る。
+function findCycle(tasks) {
+  const deps = new Map(tasks.map((t) => [t.id, t.refs.filter((r) => kindOf(r) === "T")]));
+  const state = new Map();
+  const stack = [];
+  const visit = (id) => {
+    if (state.get(id) === 2) return null;
+    if (state.get(id) === 1) return [...stack.slice(stack.indexOf(id)), id];
+    state.set(id, 1);
+    stack.push(id);
+    for (const d of deps.get(id) || []) {
+      const found = deps.has(d) ? visit(d) : null;
+      if (found) return found;
+    }
+    stack.pop();
+    state.set(id, 2);
+    return null;
+  };
+  for (const t of tasks) {
+    const found = visit(t.id);
+    if (found) return found;
+  }
+  return null;
+}
+
+// 工程が要件定義より前なら、確かめるものがないので null。
+function traceFeature(root, featureId, phase) {
+  if (c.PHASES.indexOf(phase) < c.PHASES.indexOf("requirements")) return null;
+  const docs = {};
+  for (const f of TRACE_FILES) {
+    const p = path.join(root, "specs", featureId, f);
+    if (fs.existsSync(p)) docs[f] = fs.readFileSync(p, "utf8");
+  }
+  return analyze(docs, phase, c.featureNumber(featureId));
+}
+
+function renderTraceMd(featureId, phase, result) {
+  const list = (ids) => ids.join("<br>") || "—";
+  const all = (kind) => [...result.items.values()].filter((it) => it.kind === kind);
+  const lines = [
+    "<!-- ai-dev が成果物から自動で作るファイルです。編集しないでください。 -->",
+    `# トレース：${featureId}`,
+    "",
+    `${c.PHASE_LABELS[phase]}の承認の時点で、成果物の表から読み取ったつながりです。`,
+    "",
+    "| REQ | 優先度 | 受け入れ条件（AC） | 振る舞い（SPEC） | タスク |",
+    "| --- | --- | --- | --- | --- |",
+  ];
+  for (const req of all("REQ")) {
+    const acs = all("AC").filter((it) => it.refs.includes(req.id)).map((it) => it.id);
+    const specs = all("SPEC").filter((it) => it.refs.includes(req.id)).map((it) => it.id);
+    const tasks = all("T").filter((t) => t.refs.some((r) => acs.includes(r) || specs.includes(r))).map((t) => t.id);
+    lines.push(`| ${req.id} | ${req.priority || "—"} | ${list(acs)} | ${list(specs)} | ${list(tasks)} |`);
+  }
+  lines.push("", "## 問題（承認を止めるもの）", "", ...(result.errors.length ? result.errors.map((e) => `- ${e}`) : ["なし"]));
+  lines.push("", "## 警告（人が判断するもの）", "", ...(result.warnings.length ? result.warnings.map((w) => `- ${w}`) : ["なし"]));
+  return lines.join("\n") + "\n";
+}
+
+function writeTraceMd(root, featureId, phase, result) {
+  const dest = path.join(root, "specs", featureId, "trace.md");
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, renderTraceMd(featureId, phase, result));
+  return dest;
+}
+
+module.exports = { analyze, parseTable, editBlock, traceFeature, renderTraceMd, writeTraceMd };

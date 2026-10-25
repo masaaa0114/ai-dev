@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const c = require("../lib/common");
 const { render, checkLock, toLf } = require("../lib/lock");
+const trace = require("../lib/trace");
 const { readInput, deny, logError } = require("../lib/hookio");
 
 const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
@@ -17,7 +18,7 @@ async function main() {
     const tool = input.tool_name;
     const ti = input.tool_input || {};
     if (tool === "AskUserQuestion") return checkApprovalQuestion(root, input, ti);
-    if (tool === "Bash" || tool === "PowerShell") return checkCommand(ti.command || "");
+    if (tool === "Bash" || tool === "PowerShell") return checkCommand(ti.command || "", input);
     if (EDIT_TOOLS.includes(tool)) return checkEdit(root, tool, ti);
   } catch (err) {
     logError(root, err);
@@ -49,6 +50,11 @@ function checkApprovalQuestion(root, input, ti) {
       const r = lockResult(root, id, file, fs.readFileSync(doc, "utf8"));
       if (!r.ok) deny(`specs/${id}/${file}: ${r.reason}`);
     }
+    // トレース: 漏れ・リンク切れ・ID の重複などがあれば、承認を求められない（警告は止めない）。
+    const t = trace.traceFeature(root, id, phase);
+    if (t && t.errors.length) {
+      deny(`トレースに問題が ${t.errors.length}件あります。直してから承認を求めてください（state.js trace で確かめられます）。\n- ${t.errors.join("\n- ")}`);
+    }
   }
 }
 
@@ -56,11 +62,15 @@ function checkApprovalQuestion(root, input, ti) {
 // git の後のオプション（-C 道 / -c 設定 / --xxx）を飛ばして、サブコマンドが push かを見る。
 const GIT_PUSH = /\bgit(\.exe)?\s+((-C|-c)\s+("[^"]*"|'[^']*'|\S+)\s+|--[\w-]+(=\S+)?\s+)*push\b/;
 
-function checkCommand(cmd) {
+// サブエージェントが使ってよい state.js の命令は、見るだけのもの（show・trace）。
+const STATE_WRITE = /state\.js["']?\s+(new|start|note|switch)\b/;
+
+function checkCommand(cmd, input) {
   if (GIT_PUSH.test(cmd)) deny("push は人だけが行います（AI の push は禁止）。");
   if (/\.ai-dev[\\/]+state\.json/i.test(cmd)) {
     deny("state.json を直接さわらないでください。scripts/state.js を使ってください（承認はフックだけが記録します）。");
   }
+  if (input.agent_id && STATE_WRITE.test(cmd)) deny("状態を変える state.js の命令は、/dev（進行役）だけが使えます。");
   if (/\.ai-dev[\\/]+templates/i.test(cmd) && /(>|rm |del |mv |cp |sed |Set-Content|Out-File|Remove-Item|Move-Item|Copy-Item)/i.test(cmd)) {
     deny("テンプレートの原本（.ai-dev/templates）は変更できません。");
   }
@@ -76,6 +86,8 @@ function checkEdit(root, tool, ti) {
   }
   if (c.norm(abs).startsWith(c.norm(p.templates) + "/")) deny("テンプレートの原本（.ai-dev/templates）は変更できません。");
   if (c.norm(abs) === c.norm(p.pathMd)) deny("PATH.md は state.json から自動で作られます。編集しないでください。");
+
+  if (/^specs\/\d{3}-[^/]+\/trace\.md$/i.test(c.relFromRoot(root, abs))) deny("trace.md は成果物から自動で作られます。編集しないでください。");
 
   const info = c.phaseFileInfo(root, abs);
   if (!info) return;
