@@ -72,8 +72,17 @@ function syncState(root, featureId, f) {
   const tasks = parseTasks(root, featureId);
   f.tdd = f.tdd || {};
   for (const t of tasks) if (!f.tdd[t.id]) f.tdd[t.id] = { step: "pending", history: [] };
-  for (const id of Object.keys(f.tdd)) if (!tasks.some((t) => t.id === id)) delete f.tdd[id];
-  return tasks;
+  // レビューの指摘を直す修正タスク（F-xx）は tasks.md にないので、残す。
+  for (const id of Object.keys(f.tdd)) if (!f.tdd[id].fix && !tasks.some((t) => t.id === id)) delete f.tdd[id];
+  return allTasks(root, featureId, f);
+}
+
+// tasks.md のタスクと、レビューの指摘を直す修正タスク（state.json の tdd[id].fix）をまとめた一覧。
+function allTasks(root, featureId, f) {
+  const fixes = Object.keys((f && f.tdd) || {})
+    .filter((id) => f.tdd[id].fix)
+    .map((id) => ({ id, title: f.tdd[id].fix.title, acs: f.tdd[id].fix.acs, specs: f.tdd[id].fix.specs, deps: [], testFiles: f.tdd[id].fix.testFiles || [], fix: true }));
+  return [...parseTasks(root, featureId), ...fixes];
 }
 
 function activeTask(f) {
@@ -127,6 +136,7 @@ module.exports = {
   isIgnored,
   isTestFile,
   parseTasks,
+  allTasks,
   syncState,
   activeTask,
   remaining,

@@ -14,6 +14,7 @@ const c = require("./lib/common");
 const { render, checkLock } = require("./lib/lock");
 const trace = require("./lib/trace");
 const tdd = require("./lib/tdd");
+const review = require("./lib/review");
 
 function fail(msg) {
   console.error(`[ai-dev] ${msg}`);
@@ -79,6 +80,14 @@ function cmdStart(root) {
     const tasks = tdd.syncState(root, state.current, f);
     if (tasks.length === 0) fail("tasks.md にタスクがありません。");
     extra = `タスク ${tasks.length}件。node "<scripts>/tdd.js" status で進め方を確かめ、タスクごとに red → green → refactor で進めます。`;
+  }
+  if (f.phase === "review") extra = `機械チェックは node "<scripts>/review.js" check です。`;
+  if (f.phase === "acceptance") {
+    // 受け入れの証跡（acceptance.md）を、レビューの機械チェックの結果から作る。
+    const fresh = review.checkFresh(root, f);
+    if (!fresh.ok) fail(`受け入れを始められません: ${fresh.reason}`);
+    const a = review.writeAcceptance(root, state.current, f);
+    extra = `自動テストで確かめる AC ${a.auto.length}件・人が確認する AC ${a.manual.length}件。${c.relFromRoot(root, a.dest)} を作りました。`;
   }
   c.saveState(root, state);
   console.log(`[ai-dev] ${state.current} の${c.PHASE_LABELS[f.phase]}を始めました。${dest ? "成果物: " + c.relFromRoot(root, dest) : ""}${extra}`);

@@ -38,6 +38,7 @@ function detect(root) {
     test_command: "",
     lint_command: "",
     coverage_min: 80,
+    coverage_command: "",
     models: {},
     branch_rules: { feature: "feature/{NNN}-{slug}", task: "task/{NNN}-T-{xx}" },
   };
@@ -50,6 +51,10 @@ function detect(root) {
       config.test_command = "python -m pytest";
       reasons.test_command = "pyproject.toml に pytest がある";
     }
+    if (/pytest-cov/.test(t)) {
+      config.coverage_command = "python -m pytest --cov";
+      reasons.coverage_command = "pyproject.toml に pytest-cov がある";
+    }
     if (/ruff/.test(t)) {
       config.lint_command = "python -m ruff check .";
       reasons.lint_command = "pyproject.toml に ruff がある";
@@ -61,6 +66,14 @@ function detect(root) {
       config.test_command = "npm test";
       reasons.test_command = "package.json に test スクリプトがある";
     }
+    const deps = { ...(JSON.parse(fs.readFileSync(pkg, "utf8")).devDependencies || {}) };
+    if (!config.coverage_command && s.coverage) {
+      config.coverage_command = "npm run coverage";
+      reasons.coverage_command = "package.json に coverage スクリプトがある";
+    } else if (!config.coverage_command && deps.c8 && s.test) {
+      config.coverage_command = "npx c8 npm test";
+      reasons.coverage_command = "package.json に c8 がある";
+    }
     if (s.lint && !config.lint_command) {
       config.lint_command = "npm run lint";
       reasons.lint_command = "package.json に lint スクリプトがある";
@@ -69,6 +82,7 @@ function detect(root) {
   if (!config.test_command) reasons.test_command = "見つからなかった（人に聞く）";
   if (!config.lint_command) reasons.lint_command = "見つからなかった（人に聞く）";
   reasons.coverage_min = "標準の値 [推定]";
+  if (!config.coverage_command) reasons.coverage_command = "見つからなかった（空のままだとカバレッジは未計測の警告になる。人に聞く）";
   return { checks, config, reasons };
 }
 

@@ -13,9 +13,12 @@ const KINDS = {
   T: { file: "tasks.md", block: "tasks", phase: "tasks", label: "タスク" },
 };
 // ID を定義はしないが、リンク切れを確かめる表。
-const REF_BLOCKS = [{ file: "plan.md", block: "files", phase: "plan", label: "作る・変えるファイルの表" }];
+const REF_BLOCKS = [
+  { file: "plan.md", block: "files", phase: "plan", label: "作る・変えるファイルの表" },
+  { file: "review.md", block: "findings", phase: "review", label: "指摘の表" },
+];
 
-const TRACE_FILES = ["requirements.md", "spec.md", "plan.md", "tasks.md"];
+const TRACE_FILES = ["requirements.md", "spec.md", "plan.md", "tasks.md", "review.md"];
 const ID_ANY = /\b\d{3}-(?:REQ|AC|SPEC|T)-\d+(?:-\d+)?\b/g;
 const ID_FULL = /^(\d{3})-(REQ|AC|SPEC|T)-(\d+(?:-\d+)?)$/;
 const TAG = /\[(確定|推定|要確認)\]/;

@@ -4,33 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const h = require("./helpers");
 
-// 「tests/X.test.js に対応する src/X.txt があればテストが通る」という偽のテストコマンドで、TDD の段階を確かめる。
-function projectInImplement() {
-  const root = h.makeProject();
-  fs.mkdirSync(path.join(root, ".ai-dev"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".ai-dev", "fake-test.js"), "const fs=require('fs');const t=fs.existsSync('tests')?fs.readdirSync('tests'):[];process.exit(t.every((f)=>fs.existsSync('src/'+f.split('.')[0]+'.txt'))?0:1)\n");
-  const cfg = path.join(root, ".ai-dev", "config.json");
-  const config = JSON.parse(fs.readFileSync(cfg, "utf8"));
-  config.test_command = "node .ai-dev/fake-test.js";
-  fs.writeFileSync(cfg, JSON.stringify(config));
-  h.node(root, "state.js", ["new", "login"]);
-  for (const p of ["request", "requirements", "spec", "plan", "tasks"]) {
-    if (p !== "request") h.node(root, "state.js", ["start"]);
-    if (p === "tasks") {
-      const file = path.join(root, "specs/001-login/tasks.md");
-      fs.writeFileSync(
-        file,
-        fs.readFileSync(file, "utf8").replace(
-          "| 001-T-01 | | | | | なし |",
-          "| 001-T-01 | 表示する | 001-AC-01-01<br>001-AC-01-02<br>001-AC-01-03 | 001-SPEC-01 | tests/a.test.js | なし |\n| 001-T-02 | 後で | | | tests/b.test.js | 001-T-01 |",
-        ),
-      );
-    }
-    h.answer(root, "001", p, "承認");
-  }
-  assert.equal(h.node(root, "state.js", ["start"]).code, 0);
-  return root;
-}
+const { projectInImplement } = h;
 
 const tdd = (root, ...args) => h.node(root, "tdd.js", args);
 const write = (root, rel, text) => {

@@ -13,7 +13,7 @@ const PHASE_FILES = {
   review: "review.md",
 };
 // 今の版で作ってある工程。ほかの工程は start で止める。
-const IMPLEMENTED = ["request", "requirements", "spec", "plan", "tasks", "implement"];
+const IMPLEMENTED = ["request", "requirements", "spec", "plan", "tasks", "implement", "review", "acceptance"];
 
 const PHASE_LABELS = {
   request: "要望書",

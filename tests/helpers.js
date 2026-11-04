@@ -2,6 +2,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const assert = require("node:assert/strict");
 const { spawnSync } = require("child_process");
 
 const SCRIPTS = path.join(__dirname, "..", "scripts");
@@ -67,4 +68,47 @@ function ask(root, num, phase, extra = {}) {
   });
 }
 
-module.exports = { makeProject, node, hook, state, read, answer, ask, git };
+// 「tests/X.test.js に対応する src/X.txt があればテストが通る」という偽のテストコマンドで、TDD の段階を確かめる。
+function projectInImplement() {
+  const root = makeProject();
+  fs.mkdirSync(path.join(root, ".ai-dev"), { recursive: true });
+  fs.writeFileSync(path.join(root, ".ai-dev", "fake-test.js"), "const fs=require('fs');const t=fs.existsSync('tests')?fs.readdirSync('tests'):[];process.exit(t.every((f)=>fs.existsSync('src/'+f.split('.')[0]+'.txt'))?0:1)\n");
+  const cfg = path.join(root, ".ai-dev", "config.json");
+  const config = JSON.parse(fs.readFileSync(cfg, "utf8"));
+  config.test_command = "node .ai-dev/fake-test.js";
+  fs.writeFileSync(cfg, JSON.stringify(config));
+  node(root, "state.js", ["new", "login"]);
+  for (const p of ["request", "requirements", "spec", "plan", "tasks"]) {
+    if (p !== "request") node(root, "state.js", ["start"]);
+    if (p === "tasks") {
+      const file = path.join(root, "specs/001-login/tasks.md");
+      fs.writeFileSync(
+        file,
+        fs.readFileSync(file, "utf8").replace(
+          "| 001-T-01 | | | | | なし |",
+          "| 001-T-01 | 表示する | 001-AC-01-01<br>001-AC-01-02<br>001-AC-01-03 | 001-SPEC-01 | tests/a.test.js | なし |\n| 001-T-02 | 後で | | | tests/b.test.js | 001-T-01 |",
+        ),
+      );
+    }
+    answer(root, "001", p, "承認");
+  }
+  assert.equal(node(root, "state.js", ["start"]).code, 0);
+  return root;
+}
+
+// 戻り先の質問（[rewind:NNN]）を出す／に答える。
+function rewind(root, num, extra = {}) {
+  const question = `[rewind:${num}] 戻り先`;
+  return hook(root, "pre-tool.js", {
+    tool_name: "AskUserQuestion",
+    tool_input: { questions: [{ question, header: "戻り先", options: [], multiSelect: false }], ...extra },
+  });
+}
+
+function answerRewind(root, num, label) {
+  const question = `[rewind:${num}] 戻り先`;
+  const ti = { questions: [{ question, header: "戻り先", options: [], multiSelect: false }], answers: { [question]: label } };
+  return hook(root, "post-tool.js", { tool_name: "AskUserQuestion", tool_input: ti, tool_response: ti });
+}
+
+module.exports = { makeProject, node, hook, state, read, answer, ask, git, projectInImplement, rewind, answerRewind };

@@ -5,6 +5,7 @@ const trace = require("../lib/trace");
 const { readInput, addContext, logError } = require("../lib/hookio");
 
 const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
+const REWIND_MARK = /\[rewind:(\d{3})\]/;
 
 async function main() {
   const input = await readInput();
@@ -17,10 +18,15 @@ async function main() {
     const state = c.loadState(root);
     const notes = [];
     for (const q of ti.questions || []) {
-      const m = (q.question || "").match(APPROVE_MARK);
-      if (!m) continue;
       const answer = answers[q.question];
       if (typeof answer !== "string") continue;
+      const rw = (q.question || "").match(REWIND_MARK);
+      if (rw) {
+        notes.push(applyRewind(state, rw[1], answer));
+        continue;
+      }
+      const m = (q.question || "").match(APPROVE_MARK);
+      if (!m) continue;
       notes.push(apply(root, state, m[1], m[2], answer));
     }
     if (notes.length === 0) return;
@@ -38,6 +44,7 @@ function apply(root, state, num, phase, answer) {
   const decision = classify(answer);
   f.history.push({ at: new Date().toISOString(), phase, decision, answer });
   const label = c.PHASE_LABELS[phase];
+  delete f.rewind_pending;
 
   if (decision === "approve") {
     if (!f.approved.includes(phase)) f.approved.push(phase);
@@ -52,7 +59,8 @@ function apply(root, state, num, phase, answer) {
   }
   if (decision === "reject") {
     // 差し戻し: 1つ前の工程に戻り、その工程から後ろの承認を取り消す（凍結が解ける）。
-    const prev = c.prevPhase(phase);
+    // 受け入れで見つかる不具合は、コードの直しが多いので、レビューではなく実装に戻す。
+    const prev = phase === "acceptance" ? "implement" : c.prevPhase(phase);
     const back = prev || phase;
     const i = c.PHASES.indexOf(back);
     f.approved = f.approved.filter((p) => c.PHASES.indexOf(p) < i);
@@ -60,7 +68,12 @@ function apply(root, state, num, phase, answer) {
     if (i < c.PHASES.indexOf("implement")) delete f.tdd;
     f.phase = back;
     f.status = "in_progress";
-    return `[ai-dev] ${id} の${label}を「差し戻し」として記録しました。${c.PHASE_LABELS[back]}の工程に戻り、凍結を解きました。理由と没案を、戻った工程の成果物の決定ログに書いてください。`;
+    delete f.review_check;
+    // レビュー・受け入れからの差し戻しは、原因によって戻り先が変わる。人に戻り先を聞く。
+    const askWhere = phase === "review" || phase === "acceptance";
+    if (askWhere) f.rewind_pending = true;
+    const ask = askWhere ? `続けて、戻り先を人に聞いてください（質問の先頭に [rewind:${num}] を付け、options は implement／tasks／spec／requirements）。` : "";
+    return `[ai-dev] ${id} の${label}を「差し戻し」として記録しました。${c.PHASE_LABELS[back]}の工程に戻り、凍結を解きました。${ask}理由と没案を、戻った工程の成果物の決定ログに書いてください。`;
   }
   if (decision === "pause") {
     f.status = "paused";
@@ -70,6 +83,30 @@ function apply(root, state, num, phase, answer) {
     return `[ai-dev] ${id} の${label}は「修正」です。何を直すかを人に聞いてから直し、もう一度承認を求めてください。`;
   }
   return `[ai-dev] ${id} の${label}への答え「${answer}」は承認の選択肢ではないため、状態は変えていません。`;
+}
+
+// 差し戻したあとの「戻り先」の答え。implement なら今のまま、それより前なら、その工程に戻して承認を取り消す。
+function applyRewind(state, num, answer) {
+  const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
+  const f = id && state.features[id];
+  if (!f) return `[ai-dev] 機能 ${num} が見つからないため、記録しませんでした。`;
+  if (!f.rewind_pending) return `[ai-dev] ${id} は差し戻しの直後ではないため、戻り先は記録しませんでした。`;
+  const target = ["requirements", "spec", "plan", "tasks", "implement"].find((p) => answer.trim().startsWith(p));
+  if (!target) return `[ai-dev] ${id} の戻り先「${answer}」は選択肢ではないため、状態は変えていません。implement／tasks／spec／requirements から選んでもらってください。`;
+  const i = c.PHASES.indexOf(target);
+  delete f.rewind_pending;
+  f.history.push({ at: new Date().toISOString(), phase: f.phase, decision: "rewind", answer });
+  if (target !== "implement") {
+    f.approved = f.approved.filter((p) => c.PHASES.indexOf(p) < i);
+    f.phase = target;
+    f.status = "in_progress";
+    delete f.tdd;
+  }
+  const next =
+    target === "implement"
+      ? "指摘を直す修正タスクは node tdd.js add-fix で足し、red → green → refactor で直します。"
+      : "その工程以降の承認を取り消し、凍結を解きました。理由と没案を、戻った工程の成果物の決定ログに書いてください。";
+  return `[ai-dev] ${id} の戻り先を ${c.PHASE_LABELS[target]} として記録しました。${next}`;
 }
 
 function classify(answer) {

@@ -8,12 +8,15 @@
 //   node tdd.js green                green を検証する: テストが通ること（テストは書き換えていないこと）→ refactor へ
 //   node tdd.js refactor             refactor を検証する: テスト（と lint）が通ること → タスク完了
 //   node tdd.js back --reason 理由   green から red に戻る（テストの書き方が悪かったとき）
+//   node tdd.js add-fix --title X --ac <AC ID> [--spec <SPEC ID>] [--finding <指摘ID>] [--test <テストのファイル>]
+//                                    レビューの指摘を直す修正タスク（<番号>-F-xx）を足す。直し方も red → green → refactor
 //
 // 検証に通ると、その段階をコミットする（red(…): / green(…): / refactor(…): ）。
 const fs = require("fs");
 const { spawnSync } = require("child_process");
 const c = require("./lib/common");
 const tdd = require("./lib/tdd");
+const review = require("./lib/review");
 
 function fail(msg) {
   console.error(`[ai-dev] ${msg}`);
@@ -204,6 +207,28 @@ function cmdBack(ctx, args) {
   console.log(`[ai-dev] ${id} を red に戻しました（理由: ${reason}）。テストを直し、失敗することを確かめてください。`);
 }
 
+function cmdAddFix(ctx, args) {
+  const opt = { ac: [], spec: [], test: [] };
+  for (let i = 0; i < args.length; i += 2) {
+    const k = (args[i] || "").replace(/^--/, "");
+    const v = args[i + 1] || "";
+    if (k === "title" || k === "finding") opt[k] = v;
+    else if (["ac", "spec", "test"].includes(k)) opt[k].push(...v.split(/[,、s]+/).filter(Boolean));
+    else fail(`知らないオプションです: ${args[i]}`);
+  }
+  if (!opt.title) fail("--title（直すこと）が必要です。");
+  if (opt.ac.length === 0 && opt.spec.length === 0) fail("--ac か --spec（どの AC・SPEC に関わる修正か）が必要です。");
+  const known = new Set(review.listAcs(ctx.root, ctx.state.current).map((a) => a.id));
+  const bad = opt.ac.filter((a) => !known.has(a));
+  if (bad.length) fail(`requirements.md にない AC です: ${bad.join("・")}`);
+  mustTestCommand(ctx);
+  const n = Math.max(0, ...Object.keys(ctx.f.tdd).filter((k) => ctx.f.tdd[k].fix).map((k) => Number(k.split("-F-")[1])));
+  const id = `${c.featureNumber(ctx.state.current)}-F-${String(n + 1).padStart(2, "0")}`;
+  ctx.f.tdd[id] = { step: "pending", history: [], fix: { title: opt.title, acs: opt.ac, specs: opt.spec, finding: opt.finding || "", testFiles: opt.test } };
+  save(ctx);
+  console.log(`[ai-dev] 修正タスク ${id} を足しました（${opt.title}）。node tdd.js start ${id} で、red から始めてください。`);
+}
+
 const [cmd, ...args] = process.argv.slice(2);
 const ctx = setup();
 if (cmd === "status") cmdStatus(ctx);
@@ -212,4 +237,5 @@ else if (cmd === "red") cmdRed(ctx);
 else if (cmd === "green") cmdGreen(ctx);
 else if (cmd === "refactor") cmdRefactor(ctx);
 else if (cmd === "back") cmdBack(ctx, args);
-else fail("使い方: tdd.js status | start <タスクID> | red | green | refactor | back --reason 理由");
+else if (cmd === "add-fix") cmdAddFix(ctx, args);
+else fail("使い方: tdd.js status | start <タスクID> | red | green | refactor | back --reason 理由 | add-fix --title X --ac <AC ID>");

@@ -6,9 +6,11 @@ const c = require("../lib/common");
 const { render, checkLock, toLf } = require("../lib/lock");
 const trace = require("../lib/trace");
 const tdd = require("../lib/tdd");
+const review = require("../lib/review");
 const { readInput, deny, logError } = require("../lib/hookio");
 
 const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
+const REWIND_MARK = /\[rewind:(\d{3})\]/;
 const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
 async function main() {
@@ -28,13 +30,22 @@ async function main() {
 
 // 承認の質問: 答えが先に埋まっていたら偽造とみなす。質問してよい状態かも確かめる。
 function checkApprovalQuestion(root, input, ti) {
+  const rewinds = (ti.questions || []).filter((q) => REWIND_MARK.test(q.question || ""));
   const marked = (ti.questions || []).filter((q) => APPROVE_MARK.test(q.question || ""));
-  if (marked.length === 0) return;
+  if (rewinds.length + marked.length === 0) return;
   if (ti.answers && Object.keys(ti.answers).length > 0) {
     deny("承認の質問に、答え（answers）が最初から入っています。answers は空のまま、人に選んでもらってください。");
   }
   if (input.agent_id) deny("承認の質問を出せるのは /dev（メインのセッション）だけです。");
   const state = c.loadState(root);
+  // 戻り先の質問: レビュー・受け入れから差し戻した直後のときだけ出せる。
+  for (const q of rewinds) {
+    const num = q.question.match(REWIND_MARK)[1];
+    const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
+    const f = id && state.features[id];
+    if (!f) deny(`機能 ${num} は state.json にありません。`);
+    if (!f.rewind_pending) deny(`${id} は、レビュー・受け入れからの差し戻しの直後ではないので、戻り先は聞けません。`);
+  }
   for (const q of marked) {
     const [, num, phase] = q.question.match(APPROVE_MARK);
     const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
@@ -55,6 +66,17 @@ function checkApprovalQuestion(root, input, ti) {
     const t = trace.traceFeature(root, id, phase);
     if (t && t.errors.length) {
       deny(`トレースに問題が ${t.errors.length}件あります。直してから承認を求めてください（state.js trace で確かめられます）。\n- ${t.errors.join("\n- ")}`);
+    }
+    if (phase === "review") {
+      const fresh = review.checkFresh(root, f);
+      if (!fresh.ok) deny(`レビューの承認は求められません: ${fresh.reason}`);
+      const open = review.listFindings(root, id).filter((x) => x.severity === "blocker" && review.unresolved(x));
+      if (open.length) deny(`未解決の blocker があります: ${open.map((x) => x.id).join("・")}。直して「解決済み」にするか、人が「差し戻し」を選んでください。`);
+    }
+    if (phase === "acceptance") {
+      const fresh = review.checkFresh(root, f);
+      if (!fresh.ok) deny(`受け入れの承認は求められません: ${fresh.reason}`);
+      if (!fs.existsSync(path.join(root, "specs", id, "acceptance.md"))) deny("acceptance.md がありません。state.js start で受け入れの工程を始め直してください。");
     }
     // 実装: すべてのタスクが red → green → refactor を終えていなければ、承認を求められない。
     if (phase === "implement") {
@@ -94,7 +116,7 @@ function checkEdit(root, tool, ti) {
   if (c.norm(abs).startsWith(c.norm(p.templates) + "/")) deny("テンプレートの原本（.ai-dev/templates）は変更できません。");
   if (c.norm(abs) === c.norm(p.pathMd)) deny("PATH.md は state.json から自動で作られます。編集しないでください。");
 
-  if (/^specs\/\d{3}-[^/]+\/trace\.md$/i.test(c.relFromRoot(root, abs))) deny("trace.md は成果物から自動で作られます。編集しないでください。");
+  if (/^specs\/\d{3}-[^/]+\/(trace|acceptance|review-checks)\.md$/i.test(c.relFromRoot(root, abs))) deny("trace.md・acceptance.md・review-checks.md は自動で作られます。編集しないでください。");
 
   const info = c.phaseFileInfo(root, abs);
   if (!info) return checkTddEdit(root, abs);
@@ -120,11 +142,14 @@ function checkTddEdit(root, abs) {
   if (rel.startsWith("..") || tdd.isIgnored(rel)) return;
   const state = c.loadState(root);
   const f = state.current && state.features[state.current];
+  if (f && ["review", "acceptance"].includes(f.phase) && f.status === "in_progress") {
+    deny(`今は${c.PHASE_LABELS[f.phase]}の工程です。コードとテストは直せません。直す必要があるなら、指摘に書き、人が「差し戻し」を選んだあとに implement で直します。`);
+  }
   if (!f || f.phase !== "implement" || f.status !== "in_progress" || !f.tdd) return;
   const id = tdd.activeTask(f);
   if (!id) deny("実装の工程では、タスクを始めてからコードを書きます。node tdd.js status で着手できるタスクを確かめ、node tdd.js start <タスクID> で始めてください。");
   const step = f.tdd[id].step;
-  const task = tdd.parseTasks(root, state.current).find((t) => t.id === id);
+  const task = tdd.allTasks(root, state.current, f).find((t) => t.id === id);
   const isTest = tdd.isTestFile(rel, task ? task.testFiles : []);
   if (step === "red" && !isTest) {
     deny(`${id} は red の段階です。今はテストだけを書きます（${rel} は製品コードです）。テストが失敗することを node tdd.js red で確かめてから、green で製品コードを書きます。`);
