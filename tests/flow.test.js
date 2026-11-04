@@ -228,7 +228,7 @@ test("tasks: AC を扱うタスクがなければ承認を求められない。�
   assert.match(r.out, /問題 0件/);
   h.answer(root, "001", "tasks", "承認");
   assert.match(h.read(root, "specs/001-login/trace.md"), /001-T-01/);
-  assert.equal(h.node(root, "state.js", ["start"]).code, 1, "実装の工程はまだ作られていない");
+  assert.equal(h.node(root, "state.js", ["start"]).code, 0, "実装の工程を始められる");
 });
 
 test("state.js trace: 問題があれば終了コード 1 で一覧を出す", () => {

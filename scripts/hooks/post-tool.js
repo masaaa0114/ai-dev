@@ -56,6 +56,8 @@ function apply(root, state, num, phase, answer) {
     const back = prev || phase;
     const i = c.PHASES.indexOf(back);
     f.approved = f.approved.filter((p) => c.PHASES.indexOf(p) < i);
+    // 実装より前に戻ると、タスク表が変わりうるので TDD の記録は作り直す。
+    if (i < c.PHASES.indexOf("implement")) delete f.tdd;
     f.phase = back;
     f.status = "in_progress";
     return `[ai-dev] ${id} の${label}を「差し戻し」として記録しました。${c.PHASE_LABELS[back]}の工程に戻り、凍結を解きました。理由と没案を、戻った工程の成果物の決定ログに書いてください。`;

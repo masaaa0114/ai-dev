@@ -5,6 +5,7 @@ const path = require("path");
 const c = require("../lib/common");
 const { render, checkLock, toLf } = require("../lib/lock");
 const trace = require("../lib/trace");
+const tdd = require("../lib/tdd");
 const { readInput, deny, logError } = require("../lib/hookio");
 
 const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
@@ -55,6 +56,12 @@ function checkApprovalQuestion(root, input, ti) {
     if (t && t.errors.length) {
       deny(`トレースに問題が ${t.errors.length}件あります。直してから承認を求めてください（state.js trace で確かめられます）。\n- ${t.errors.join("\n- ")}`);
     }
+    // 実装: すべてのタスクが red → green → refactor を終えていなければ、承認を求められない。
+    if (phase === "implement") {
+      const left = tdd.remaining(f);
+      if (!f.tdd || Object.keys(f.tdd).length === 0) deny("TDD の記録がありません。state.js start で実装の工程を始め直してください。");
+      if (left.length) deny(`まだ終わっていないタスクがあります: ${left.join("・")}（node tdd.js status で確かめられます）。`);
+    }
   }
 }
 
@@ -90,7 +97,7 @@ function checkEdit(root, tool, ti) {
   if (/^specs\/\d{3}-[^/]+\/trace\.md$/i.test(c.relFromRoot(root, abs))) deny("trace.md は成果物から自動で作られます。編集しないでください。");
 
   const info = c.phaseFileInfo(root, abs);
-  if (!info) return;
+  if (!info) return checkTddEdit(root, abs);
   const state = c.loadState(root);
   const f = state.features[info.featureId];
   if (!f) deny(`${info.featureId} は state.json にありません。scripts/state.js new で機能を作ってください。`);
@@ -104,6 +111,27 @@ function checkEdit(root, tool, ti) {
   if (after === null) return;
   const r = lockResult(root, info.featureId, c.PHASE_FILES[info.phase], after);
   if (!r.ok) deny(r.reason);
+}
+
+// 実装の工程: TDD の段階に合わないファイル編集を止める。
+//   タスクを始めていない → どのコードも書けない / red → テストだけ / green・refactor → テスト以外だけ
+function checkTddEdit(root, abs) {
+  const rel = c.relFromRoot(root, abs);
+  if (rel.startsWith("..") || tdd.isIgnored(rel)) return;
+  const state = c.loadState(root);
+  const f = state.current && state.features[state.current];
+  if (!f || f.phase !== "implement" || f.status !== "in_progress" || !f.tdd) return;
+  const id = tdd.activeTask(f);
+  if (!id) deny("実装の工程では、タスクを始めてからコードを書きます。node tdd.js status で着手できるタスクを確かめ、node tdd.js start <タスクID> で始めてください。");
+  const step = f.tdd[id].step;
+  const task = tdd.parseTasks(root, state.current).find((t) => t.id === id);
+  const isTest = tdd.isTestFile(rel, task ? task.testFiles : []);
+  if (step === "red" && !isTest) {
+    deny(`${id} は red の段階です。今はテストだけを書きます（${rel} は製品コードです）。テストが失敗することを node tdd.js red で確かめてから、green で製品コードを書きます。`);
+  }
+  if (step !== "red" && isTest) {
+    deny(`${id} は ${step} の段階です。テスト（${rel}）は書き換えられません。テストを直す必要があるなら、green の段階で node tdd.js back --reason "…" を使って red に戻ってください。`);
+  }
 }
 
 // 変更後の内容を組み立てる。組み立てられないとき（old_string が見つからないなど）は null（ツール自身が失敗する）。

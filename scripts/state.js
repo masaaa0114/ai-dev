@@ -13,6 +13,7 @@ const { spawnSync } = require("child_process");
 const c = require("./lib/common");
 const { render, checkLock } = require("./lib/lock");
 const trace = require("./lib/trace");
+const tdd = require("./lib/tdd");
 
 function fail(msg) {
   console.error(`[ai-dev] ${msg}`);
@@ -72,8 +73,15 @@ function cmdStart(root) {
   if (!c.IMPLEMENTED.includes(f.phase)) fail(`${c.PHASE_LABELS[f.phase]} の工程は、この版の ai-dev ではまだ作られていません。`);
   const dest = copyTemplate(root, state.current, f.phase);
   f.status = "in_progress";
+  let extra = "";
+  if (f.phase === "implement") {
+    // タスクごとの TDD の進み具合を、承認済みの tasks.md から用意する（再開のときは進み具合を残す）。
+    const tasks = tdd.syncState(root, state.current, f);
+    if (tasks.length === 0) fail("tasks.md にタスクがありません。");
+    extra = `タスク ${tasks.length}件。node "<scripts>/tdd.js" status で進め方を確かめ、タスクごとに red → green → refactor で進めます。`;
+  }
   c.saveState(root, state);
-  console.log(`[ai-dev] ${state.current} の${c.PHASE_LABELS[f.phase]}を始めました。${dest ? "成果物: " + c.relFromRoot(root, dest) : ""}`);
+  console.log(`[ai-dev] ${state.current} の${c.PHASE_LABELS[f.phase]}を始めました。${dest ? "成果物: " + c.relFromRoot(root, dest) : ""}${extra}`);
 }
 
 function cmdNote(root, args) {
@@ -140,6 +148,9 @@ function cmdShow(root) {
   }
   const g = spawnSync("git", ["status", "--porcelain", "--", `specs/${state.current}`], { cwd: root, encoding: "utf8" });
   if (g.status === 0 && g.stdout.trim()) problems.push(`コミットしていない変更があります:\n${g.stdout.trimEnd()}`);
+  if (f.tdd && Object.keys(f.tdd).length) {
+    console.log(`TDD の進み具合: ${Object.keys(f.tdd).sort().map((t) => `${t}=${tdd.STEP_LABELS[f.tdd[t].step].split("（")[0]}`).join(" / ")}`);
+  }
   if (f.resume_note) console.log(`中断メモ: やったこと=${f.resume_note.done || "-"} / 次=${f.resume_note.next || "-"}${f.resume_note.open_questions.length ? " / 未解決=" + f.resume_note.open_questions.join("; ") : ""}`);
   console.log(problems.length ? `確認が必要なこと:\n- ${problems.join("\n- ")}` : "ファイルの状態: 問題なし");
 }

@@ -1,0 +1,215 @@
+#!/usr/bin/env node
+// 実装の工程で、1タスクを red → green → refactor の順に進める専用スクリプト。
+// 各段階の「検証」は、このスクリプトが config.json の test_command を実際に動かして判定する。
+//
+//   node tdd.js status               タスクごとの進み具合と、今着手できるタスクを表示する
+//   node tdd.js start <タスクID>     タスクを始める（red の段階に入る）
+//   node tdd.js red                  red を検証する: テストが書かれ、実際に失敗していること → green へ
+//   node tdd.js green                green を検証する: テストが通ること（テストは書き換えていないこと）→ refactor へ
+//   node tdd.js refactor             refactor を検証する: テスト（と lint）が通ること → タスク完了
+//   node tdd.js back --reason 理由   green から red に戻る（テストの書き方が悪かったとき）
+//
+// 検証に通ると、その段階をコミットする（red(…): / green(…): / refactor(…): ）。
+const fs = require("fs");
+const { spawnSync } = require("child_process");
+const c = require("./lib/common");
+const tdd = require("./lib/tdd");
+
+function fail(msg) {
+  console.error(`[ai-dev] ${msg}`);
+  process.exit(1);
+}
+
+function setup() {
+  const root = c.findProjectRoot(process.cwd());
+  if (!root || !fs.existsSync(c.paths(root).config)) fail("このプロジェクトはまだ準備していません（.ai-dev/config.json がありません）。");
+  const state = c.loadState(root);
+  const f = state.current && state.features[state.current];
+  if (!f) fail("作業中の機能がありません。");
+  if (f.phase !== "implement" || f.status !== "in_progress") {
+    fail(`${state.current} の今の工程は ${c.PHASE_LABELS[f.phase]}（${c.statusLabel(f.status)}）です。実装の工程を始めてから使ってください。`);
+  }
+  const tasks = tdd.syncState(root, state.current, f);
+  return { root, state, f, tasks, config: c.loadConfig(root) || {} };
+}
+
+function activeOrFail(ctx, wantStep) {
+  const id = tdd.activeTask(ctx.f);
+  if (!id) fail("着手中のタスクがありません。node tdd.js start <タスクID> で始めてください。");
+  const entry = ctx.f.tdd[id];
+  if (entry.step !== wantStep) {
+    fail(`${id} は今 ${tdd.STEP_LABELS[entry.step]} の段階です。「${wantStep}」の検証はできません（順番は red → green → refactor です）。`);
+  }
+  return { id, entry, task: ctx.tasks.find((t) => t.id === id) };
+}
+
+function record(entry, event, extra = {}) {
+  entry.history.push({ at: new Date().toISOString(), event, ...extra });
+}
+
+function snap(ctx, task) {
+  return tdd.snapshot(ctx.root, task.testFiles);
+}
+
+function mustTestCommand(ctx) {
+  const cmd = ctx.config.test_command;
+  if (!cmd) fail("config.json の test_command が空です。テストの実行コマンドを決めてから進めてください（人に聞く）。");
+  return cmd;
+}
+
+function runTests(ctx, label) {
+  const cmd = mustTestCommand(ctx);
+  console.log(`[ai-dev] ${label}: ${cmd}`);
+  const r = tdd.runCommand(ctx.root, cmd);
+  if (r.broken) fail(`テストのコマンドを実行できませんでした（${r.error || "コマンドが見つかりません"}）。test_command を確かめてください。\n${r.tail}`);
+  return r;
+}
+
+function commit(ctx, message) {
+  const add = spawnSync("git", ["add", "-A"], { cwd: ctx.root, encoding: "utf8" });
+  const g = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", message], { cwd: ctx.root, encoding: "utf8" });
+  if (add.status !== 0 || g.status !== 0) {
+    const why = `${g.stdout || ""}${g.stderr || ""}`.trim();
+    return /nothing to commit|no changes added/i.test(why) ? "変更がないのでコミットしませんでした。" : `コミットできませんでした: ${why}`;
+  }
+  return `コミットしました: ${message}`;
+}
+
+function save(ctx) {
+  c.saveState(ctx.root, ctx.state);
+}
+
+function cmdStatus(ctx) {
+  console.log(`[ai-dev] ${ctx.state.current} の実装（TDD）`);
+  for (const t of ctx.tasks) {
+    const e = ctx.f.tdd[t.id];
+    const waiting = e.step === "pending" ? t.deps.filter((d) => ctx.f.tdd[d] && ctx.f.tdd[d].step !== "done") : [];
+    console.log(`- ${t.id} [${tdd.STEP_LABELS[e.step]}] ${t.title}${waiting.length ? `（${waiting.join("・")} の完了待ち）` : ""}`);
+  }
+  const active = tdd.activeTask(ctx.f);
+  if (active) return console.log(`着手中: ${active}（${tdd.STEP_LABELS[ctx.f.tdd[active].step]}）`);
+  const ready = ctx.tasks.filter((t) => ctx.f.tdd[t.id].step === "pending" && t.deps.every((d) => !ctx.f.tdd[d] || ctx.f.tdd[d].step === "done"));
+  if (ready.length) console.log(`着手できるタスク: ${ready.map((t) => t.id).join("・")}`);
+  else if (tdd.remaining(ctx.f).length === 0) console.log("すべてのタスクが完了しました。承認の質問に進めます。");
+  else console.log("着手できるタスクがありません（依存関係を確かめてください）。");
+  save(ctx);
+}
+
+function cmdStart(ctx, id) {
+  const task = ctx.tasks.find((t) => t.id === id);
+  if (!task) fail(`${id || "(指定なし)"} という タスクは tasks.md にありません。`);
+  const active = tdd.activeTask(ctx.f);
+  if (active) fail(`${active} がまだ終わっていません（${tdd.STEP_LABELS[ctx.f.tdd[active].step]}）。1つずつ進めてください。`);
+  const entry = ctx.f.tdd[id];
+  if (entry.step === "done") fail(`${id} はもう完了しています。`);
+  const waiting = task.deps.filter((d) => !ctx.f.tdd[d] || ctx.f.tdd[d].step !== "done");
+  if (waiting.length) fail(`${id} は ${waiting.join("・")} が終わってからです。`);
+  mustTestCommand(ctx);
+  entry.base = snap(ctx, task);
+  entry.step = "red";
+  record(entry, "start");
+  save(ctx);
+  const ids = task.acs.length ? task.acs : task.specs;
+  console.log(`[ai-dev] ${id} を始めました。red の段階です: 失敗するテストだけを書いてください（製品コードは書けません）。`);
+  console.log(`  やること: ${task.title}\n  対象: ${[...task.acs, ...task.specs].join("・") || "-"}\n  テストのファイル: ${task.testFiles.join("・") || "（tasks.md に指定なし）"}\n  テスト名か本文に ${ids.join("・")} を含めてください。`);
+}
+
+function cmdRed(ctx) {
+  const { id, entry, task } = activeOrFail(ctx, "red");
+  const now = snap(ctx, task);
+  const src = tdd.changed(entry.base.src, now.src);
+  if (src.length) fail(`red の間は製品コードを変えられません。次のファイルを元に戻してください（テストのためのヘルパーは tests/ などに置きます）:\n- ${src.join("\n- ")}`);
+  const tests = tdd.changed(entry.base.tests, now.tests).filter((p) => now.tests[p]);
+  if (tests.length === 0) fail("テストが書かれていません。このタスクのテストを書いてから検証してください。");
+  const body = tests.map((p) => fs.readFileSync(`${ctx.root}/${p}`, "utf8")).join("\n");
+  const ids = task.acs.length ? task.acs : task.specs;
+  const missing = ids.filter((x) => !body.includes(x));
+  if (missing.length) fail(`書いたテストに、対象の ID が入っていません: ${missing.join("・")}\n（AC とテストの対応を確かめるため、テスト名か本文に ID を入れます）`);
+
+  const r = runTests(ctx, "red を検証（テストが失敗するはず）");
+  if (r.code === 0) {
+    record(entry, "red-rejected", { exit: r.code });
+    save(ctx);
+    fail(`テストが通ってしまいました。red ではありません。まだ無い振る舞いを確かめるテストに直してください。\n${r.tail}`);
+  }
+  entry.tests = now.tests;
+  entry.step = "green";
+  record(entry, "red", { exit: r.code, tests });
+  const msg = commit(ctx, `red(${id}): ${task.title}`);
+  save(ctx);
+  console.log(`${r.tail}\n[ai-dev] red を確認しました（テストは失敗: 終了コード ${r.code}）。${msg}\n[ai-dev] green の段階です: テストを通す最小限のコードを書いてください（テストは書き換えられません）。`);
+}
+
+function testsUnchanged(ctx, entry, task) {
+  const now = snap(ctx, task);
+  const diff = tdd.changed(entry.tests, now.tests);
+  if (diff.length) {
+    fail(`テストが red のときから変わっています。green・refactor の間はテストを書き換えられません。\n- ${diff.join("\n- ")}\nテストを直す必要があるなら、green の段階で node tdd.js back --reason "…" で red に戻ってください。`);
+  }
+}
+
+function cmdGreen(ctx) {
+  const { id, entry, task } = activeOrFail(ctx, "green");
+  testsUnchanged(ctx, entry, task);
+  const r = runTests(ctx, "green を検証（テストが通るはず）");
+  if (r.code !== 0) {
+    record(entry, "green-rejected", { exit: r.code });
+    save(ctx);
+    fail(`テストがまだ通りません（終了コード ${r.code}）。コードを直してもう一度検証してください。\n${r.tail}`);
+  }
+  entry.step = "refactor";
+  record(entry, "green", { exit: r.code });
+  const msg = commit(ctx, `green(${id}): ${task.title}`);
+  save(ctx);
+  console.log(`${r.tail}\n[ai-dev] green を確認しました。${msg}\n[ai-dev] refactor の段階です: 重複や分かりにくさを整えてください（振る舞いとテストは変えません）。整えることがなければ、そのまま node tdd.js refactor を実行してください。`);
+}
+
+function cmdRefactor(ctx) {
+  const { id, entry, task } = activeOrFail(ctx, "refactor");
+  testsUnchanged(ctx, entry, task);
+  const r = runTests(ctx, "refactor を検証（テストが通るはず）");
+  if (r.code !== 0) {
+    record(entry, "refactor-rejected", { exit: r.code });
+    save(ctx);
+    fail(`整えたあとテストが通りません（終了コード ${r.code}）。振る舞いを変えずに直してください。\n${r.tail}`);
+  }
+  const lint = ctx.config.lint_command;
+  if (lint) {
+    console.log(`[ai-dev] lint: ${lint}`);
+    const l = tdd.runCommand(ctx.root, lint);
+    if (l.broken || l.code !== 0) {
+      record(entry, "refactor-rejected", { lint: l.code });
+      save(ctx);
+      fail(`lint が通りません。直してもう一度検証してください。\n${l.tail}`);
+    }
+  }
+  entry.step = "done";
+  record(entry, "refactor", { exit: r.code });
+  const msg = commit(ctx, `refactor(${id}): ${task.title}`);
+  save(ctx);
+  const left = tdd.remaining(ctx.f);
+  console.log(`${r.tail}\n[ai-dev] ${id} が完了しました。${msg}\n[ai-dev] ${left.length ? `残りのタスク: ${left.join("・")}` : "すべてのタスクが完了しました。"}`);
+}
+
+function cmdBack(ctx, args) {
+  const i = args.indexOf("--reason");
+  const reason = i >= 0 ? (args[i + 1] || "").trim() : "";
+  if (!reason) fail('理由が必要です: node tdd.js back --reason "なぜテストを直すのか"');
+  const { id, entry, task } = activeOrFail(ctx, "green");
+  entry.base = snap(ctx, task);
+  delete entry.tests;
+  entry.step = "red";
+  record(entry, "back", { reason });
+  save(ctx);
+  console.log(`[ai-dev] ${id} を red に戻しました（理由: ${reason}）。テストを直し、失敗することを確かめてください。`);
+}
+
+const [cmd, ...args] = process.argv.slice(2);
+const ctx = setup();
+if (cmd === "status") cmdStatus(ctx);
+else if (cmd === "start") cmdStart(ctx, args[0]);
+else if (cmd === "red") cmdRed(ctx);
+else if (cmd === "green") cmdGreen(ctx);
+else if (cmd === "refactor") cmdRefactor(ctx);
+else if (cmd === "back") cmdBack(ctx, args);
+else fail("使い方: tdd.js status | start <タスクID> | red | green | refactor | back --reason 理由");
