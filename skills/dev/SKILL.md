@@ -24,6 +24,13 @@ description: ai-dev の入口（進行役）。要望書から受け入れまで
 - 人の判断（修正・差し戻し）があったら、**今作業中の成果物の決定ログ**（`<!-- EDIT:decision-log -->` の表）に「日付・決定・理由と没案・決定者」を1行で追記する。機能をまたぐ決定（constitution に関わるものなど）は `docs/decisions.md` に書く。
 - 人に何かを選んでもらうときは AskUserQuestion を使い、文字を打たずに選べるようにする。
 
+## 1.5 サブエージェントを呼ぶときの「型」（探索型・安定型）
+サブエージェント（requirements・spec・plan・tasks・implement・review）を呼ぶ前に、必ず `node "<scripts>/profile.js" show <工程>` を実行する。
+- 出力の `model` を、Agent ツールの `model` に渡す（`.ai-dev/config.json` の `profiles` / `phase_profiles` で変えられる）。
+- 出力の `style` と `label`（安定型／探索型）を、プロンプトの先頭に「この工程は<label>です。<style>」として添える。
+- **探索型**の工程では、案を複数出させ、人の選択（AskUserQuestion）を経てから成果物にまとめる。
+- 呼び直す（質問への回答を渡す）ときも、同じ工程は同じ型・モデルで呼ぶ。
+
 ## 2. 始めに: 準備済みかを確かめる
 プロジェクトの本体に `.ai-dev/config.json` がなければ、「このプロジェクトはまだ ai-dev の準備をしていません。準備しますか？」と AskUserQuestion で聞く。準備するなら:
 1. `node "<scripts>/setup.js" detect` を実行する。`checks` に問題があれば（git のリポジトリでない、など）人に伝えて止める。`gh_auth` が未ログインでも、準備は続けてよい（push のときに人が必要になるだけ）。

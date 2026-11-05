@@ -39,7 +39,11 @@ function detect(root) {
     lint_command: "",
     coverage_min: 80,
     coverage_command: "",
-    models: {},
+    profiles: {
+      stable: { label: "安定型", model: "sonnet", style: "答えのあるものを、正確さと再現性を重視して作る。推測で埋めず、根拠のある案を1つ出す。迷う点は人への質問に書く。" },
+      exploratory: { label: "探索型", model: "opus", style: "答えのないものを、複数の案を出して比べる。案ごとに利点・欠点・没案の理由を示し、推奨を1つ添える。決めるのは人。" },
+    },
+    phase_profiles: { requirements: "stable", spec: "stable", plan: "exploratory", tasks: "stable", implement: "stable", review: "stable" },
     branch_rules: { feature: "feature/{NNN}-{slug}", task: "task/{NNN}-T-{xx}" },
   };
   const reasons = {};
@@ -82,6 +86,8 @@ function detect(root) {
   if (!config.test_command) reasons.test_command = "見つからなかった（人に聞く）";
   if (!config.lint_command) reasons.lint_command = "見つからなかった（人に聞く）";
   reasons.coverage_min = "標準の値 [推定]";
+  reasons.profiles = "標準の値（安定型=sonnet、探索型=opus）";
+  reasons.phase_profiles = "標準の値（plan だけ探索型、ほかは安定型）";
   if (!config.coverage_command) reasons.coverage_command = "見つからなかった（空のままだとカバレッジは未計測の警告になる。人に聞く）";
   return { checks, config, reasons };
 }
