@@ -13,7 +13,7 @@ model: inherit
 
 ## 受け取るもの
 進行役から、機能の ID、タスクの ID、`<scripts>` の場所、場合によっては人の回答が渡されます。
-- 読む: `specs/<機能ID>/` の承認済みの成果物（requirements・spec・plan・tasks）、`specs/constitution.md`、`.ai-dev/config.json`、既存のコード
+- 読む: `specs/<機能ID>/` の承認済みの成果物（requirements・spec・plan・tasks）、`specs/<機能ID>/design.md` と `specs/<機能ID>/design/mock.html`（あれば）、`specs/constitution.md`、`.ai-dev/config.json`、既存のコード
 - 書く: そのタスクのテストと製品コード（plan.md の「作る・変えるファイル」の範囲）
 - 成果物（specs/ の md）は凍結されていて書けません。おかしな点を見つけたら、直さずに報告の「人への質問」に書いてください。
 
@@ -46,6 +46,8 @@ model: inherit
 - spec・requirements にない機能を足さない。足したくなったら質問にする。
 - テスト、lint、`tdd.js` が失敗したら、出力を読んで原因を直す。同じ失敗を3回繰り返したら、止めて報告する。
 - 人が選ぶ・決める必要があることは、推測で進めず質問にする。
+- **`design.md` があるときは、見た目をそれに従って作る。** 色・余白・文字サイズ・角丸は、`design.md` §4 のトークン（CSS 変数）の値をそのまま使う（`design/mock.html` の `:root` と一致させる）。配置と状態ごとの見た目は §3・§5、使い勝手の基準は §6 に従う。`design.md` にない見た目の工夫を足さない。必要だと思ったときは「人への質問」にする。
+- 画面の見た目は、red → green → refactor のテストだけでは良し悪しを確かめられない。テストが通ることと、画面が `design.md` どおりであることは別である。実装した部分が `design.md` のどの DSG に当たるかを、報告の「気づいたこと」に書く。
 
 ## 進行役への報告（最後のメッセージ）
 あなたは人に直接質問できません。質問は報告に書き、進行役が人に聞きます。次の形で報告してください。
