@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ai-dev フロー図</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: 3 figures stacked (pipeline, per-phase approval loop, TDD loop), then a guard table. Ink-blue neutrals, teal = AI, amber = human, red = rewind. */
+:root {
+  --bg: #f4f6f9; --fg: #1a2330; --muted: #566475; --line: #c5cfda; --surface: #ffffff;
+  --agent: #0b7a80; --agent-t: #dff1f0;
+  --human: #a8620a; --human-t: #fbeed6;
+  --script: #475569; --script-t: #e6ebf1;
+  --ok: #26762c; --ok-t: #e0f1e1;
+  --back: #bb3426; --back-t: #fae3df;
+  --font: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1319; --fg: #e5eaf0; --muted: #94a2b3; --line: #35414e; --surface: #161d26;
+    --agent: #4fd1c5; --agent-t: #11302e;
+    --human: #f0b254; --human-t: #38290e;
+    --script: #aab7c7; --script-t: #212a35;
+    --ok: #75d37a; --ok-t: #13301a;
+    --back: #ff8272; --back-t: #3a1b17;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1319; --fg: #e5eaf0; --muted: #94a2b3; --line: #35414e; --surface: #161d26;
+  --agent: #4fd1c5; --agent-t: #11302e;
+  --human: #f0b254; --human-t: #38290e;
+  --script: #aab7c7; --script-t: #212a35;
+  --ok: #75d37a; --ok-t: #13301a;
+  --back: #ff8272; --back-t: #3a1b17;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 15px; line-height: 1.7;
+  padding-block: 32px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+main { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 40px; }
+h1 { font-size: 28px; line-height: 1.3; margin: 0 0 6px; font-weight: 700; text-wrap: balance; }
+h2 { font-size: 18px; margin: 0 0 4px; font-weight: 700; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; color: var(--muted); }
+code, .mono { font-family: var(--mono); font-size: 0.88em; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 14px; font-size: 13px; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.sw { width: 16px; height: 12px; border-radius: 3px; border: 1.5px solid; display: inline-block; }
+.sw.agent { background: var(--agent-t); border-color: var(--agent); }
+.sw.human { background: var(--human-t); border-color: var(--human); }
+.sw.script { background: var(--script-t); border-color: var(--script); }
+.sw.back { background: var(--back-t); border-color: var(--back); }
+.sw.ok { background: var(--ok-t); border-color: var(--ok); }
+section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+figcaption { font-size: 13px; color: var(--muted); max-width: 80ch; }
+svg { display: block; width: 100%; height: auto; font-family: var(--font); }
+.w1 { min-width: 860px; } .w2 { min-width: 700px; } .w3 { min-width: 760px; }
+/* svg classes */
+.n-agent { fill: var(--agent-t); stroke: var(--agent); stroke-width: 1.5; }
+.n-human { fill: var(--human-t); stroke: var(--human); stroke-width: 1.5; }
+.n-script { fill: var(--script-t); stroke: var(--script); stroke-width: 1.5; }
+.n-ok { fill: var(--ok-t); stroke: var(--ok); stroke-width: 1.5; }
+.n-back { fill: var(--back-t); stroke: var(--back); stroke-width: 1.5; }
+.n-note { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.e { fill: none; stroke: var(--fg); stroke-width: 1.5; }
+.e-back { fill: none; stroke: var(--back); stroke-width: 1.5; }
+.e-ok { fill: none; stroke: var(--ok); stroke-width: 1.5; }
+.e-human { fill: none; stroke: var(--human); stroke-width: 1.5; }
+.dash { stroke-dasharray: 6 4; }
+.mk-fg { fill: var(--fg); } .mk-back { fill: var(--back); } .mk-ok { fill: var(--ok); } .mk-human { fill: var(--human); }
+text { fill: var(--fg); font-size: 12.5px; }
+.t { font-weight: 700; font-size: 13.5px; }
+.s { fill: var(--muted); font-size: 11px; }
+.l { fill: var(--muted); font-size: 11px; }
+.lb { fill: var(--back); font-size: 11px; font-weight: 500; }
+.lo { fill: var(--ok); font-size: 11px; font-weight: 500; }
+.lh { fill: var(--human); font-size: 11px; font-weight: 500; }
+.m { font-family: var(--mono); font-size: 11px; }
+.c { text-anchor: middle; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: 0.04em; }
+td:first-child { white-space: nowrap; font-weight: 500; }
+.tw { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.tw table { min-width: 560px; }
+tr:last-child td { border-bottom: 0; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+
+</head>
+<body>
+<main>
+  <header>
+    <h1>ai-dev フロー図</h1>
+    <p>要望書から受け入れまでを、人の承認を挟みながら1工程ずつ進める流れです。承認・差し戻し・ループがどこにあるかを、3つの図で示します。</p>
+    <div class="legend" aria-label="凡例">
+      <span><i class="sw human"></i>人が書く・判断する</span>
+      <span><i class="sw agent"></i>サブエージェント（AI）</span>
+      <span><i class="sw script"></i>スクリプト・フックが機械で検証</span>
+      <span><i class="sw ok"></i>承認</span>
+      <span><i class="sw back"></i>差し戻し</span>
+    </div>
+  </header>
+
+  <section>
+    <h2>全体の流れ</h2>
+    <figure>
+      <div class="scroll"><div class="w1">
+<svg viewBox="0 0 1080 284" role="img" aria-label="8つの工程が承認で右へ進み、差し戻しで左へ戻る。レビューからの差し戻しは戻り先を人が選び、受け入れからの差し戻しは実装に戻る。">
+  <defs>
+    <marker id="a-fg" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-fg" d="M0,0 L9,4.5 L0,9 z"/></marker>
+    <marker id="a-bk" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-back" d="M0,0 L9,4.5 L0,9 z"/></marker>
+    <marker id="a-ok" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-ok" d="M0,0 L9,4.5 L0,9 z"/></marker>
+  </defs>
+
+  <!-- start -->
+  <rect class="n-script" x="20" y="22" width="300" height="36" rx="18"/>
+  <text class="s c" x="170" y="45">準備（初回のみ）→ 機能と機能ブランチを作る</text>
+  <line class="e" x1="72" y1="58" x2="72" y2="108" marker-end="url(#a-fg)"/>
+
+  <!-- phases -->
+  <rect class="n-human" x="20" y="110" width="104" height="50" rx="6"/>
+  <text class="t c" x="72" y="131">要望書</text><text class="s c" x="72" y="149">人が書く</text>
+  <rect class="n-agent" x="154" y="110" width="104" height="50" rx="6"/>
+  <text class="t c" x="206" y="131">要件定義</text><text class="s c" x="206" y="149">REQ と AC</text>
+  <rect class="n-agent" x="288" y="110" width="104" height="50" rx="6"/>
+  <text class="t c" x="340" y="131">spec</text><text class="s c" x="340" y="149">振る舞い（SPEC）</text>
+  <rect class="n-agent" x="422" y="110" width="104" height="50" rx="6"/>
+  <text class="t c" x="474" y="131">plan</text><text class="s c" x="474" y="149">探索型・案を選ぶ</text>
+  <rect class="n-agent" x="556" y="110" width="104" height="50" rx="6"/>
+  <text class="t c" x="608" y="131">tasks</text><text class="s c" x="608" y="149">タスクに分ける</text>
+  <rect class="n-agent" x="690" y="110" width="104" height="50" rx="6"/>
+  <text class="t c" x="742" y="131">実装</text><text class="s c" x="742" y="149">TDD のループ</text>
+  <rect class="n-agent" x="824" y="110" width="104" height="50" rx="6"/>
+  <text class="t c" x="876" y="131">レビュー</text><text class="s c" x="876" y="149">別の AI が点検</text>
+  <rect class="n-human" x="958" y="110" width="104" height="50" rx="6"/>
+  <text class="t c" x="1010" y="131">受け入れ</text><text class="s c" x="1010" y="149">人が触って確認</text>
+
+  <!-- approvals forward -->
+  <g class="e-ok">
+    <line x1="126" y1="135" x2="152" y2="135" marker-end="url(#a-ok)"/>
+    <line x1="260" y1="135" x2="286" y2="135" marker-end="url(#a-ok)"/>
+    <line x1="394" y1="135" x2="420" y2="135" marker-end="url(#a-ok)"/>
+    <line x1="528" y1="135" x2="554" y2="135" marker-end="url(#a-ok)"/>
+    <line x1="662" y1="135" x2="688" y2="135" marker-end="url(#a-ok)"/>
+    <line x1="796" y1="135" x2="822" y2="135" marker-end="url(#a-ok)"/>
+    <line x1="930" y1="135" x2="956" y2="135" marker-end="url(#a-ok)"/>
+  </g>
+  <g class="lo c">
+    <text x="139" y="125">承認</text><text x="273" y="125">承認</text><text x="407" y="125">承認</text><text x="541" y="125">承認</text><text x="675" y="125">承認</text><text x="809" y="125">承認</text><text x="943" y="125">承認</text>
+  </g>
+
+  <!-- one-step rewinds -->
+  <g class="e-back">
+    <path d="M184 160 V182 H94 V162" marker-end="url(#a-bk)"/>
+    <path d="M318 160 V182 H228 V162" marker-end="url(#a-bk)"/>
+    <path d="M452 160 V182 H362 V162" marker-end="url(#a-bk)"/>
+    <path d="M586 160 V182 H496 V162" marker-end="url(#a-bk)"/>
+    <path d="M720 160 V182 H630 V162" marker-end="url(#a-bk)"/>
+  </g>
+  <g class="lb c">
+    <text x="139" y="198">差し戻し</text><text x="273" y="198">差し戻し</text><text x="407" y="198">差し戻し</text><text x="541" y="198">差し戻し</text><text x="675" y="198">差し戻し</text>
+  </g>
+
+  <!-- acceptance -> implement -->
+  <path class="e-back" d="M1010 110 V84 H742 V108" marker-end="url(#a-bk)"/>
+  <text class="lb c" x="876" y="76">差し戻し：受け入れ → 実装へ</text>
+
+  <!-- review -> chosen target -->
+  <path class="e-back dash" d="M876 160 V244 H206"/>
+  <g class="e-back dash">
+    <path d="M742 244 V162" marker-end="url(#a-bk)"/>
+    <path d="M608 244 V162" marker-end="url(#a-bk)"/>
+    <path d="M340 244 V162" marker-end="url(#a-bk)"/>
+    <path d="M206 244 V162" marker-end="url(#a-bk)"/>
+  </g>
+  <text class="lb c" x="541" y="264">レビューからの差し戻しは、戻り先（implement／tasks／spec／requirements）を人が選ぶ</text>
+
+  <!-- done -->
+  <line class="e-ok" x1="1010" y1="160" x2="1010" y2="190" marker-end="url(#a-ok)"/>
+  <rect class="n-ok" x="940" y="192" width="122" height="46" rx="6"/>
+  <text class="t c" x="1001" y="212">機能完了</text><text class="s c" x="1001" y="228">マージ・push は人</text>
+</svg>
+      </div></div>
+      <figcaption>各工程の終わりに人の承認が1回あります。承認すると右へ、差し戻しを選ぶと左へ戻ります（承認が取り消され、成果物の凍結が解けます）。レビューだけは戻り先が4通りあり、受け入れは必ず実装に戻ります。</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>どの工程でも同じ：質問と承認のループ</h2>
+    <figure>
+      <div class="scroll"><div class="w2">
+<svg viewBox="0 0 820 492" role="img" aria-label="サブエージェントが成果物を書き、人への質問と trace の問題があれば呼び直すループを回してから、承認の質問に進む。承認・修正・差し戻し・一時中断の4つの結果に分かれる。">
+  <defs>
+    <marker id="b-fg" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-fg" d="M0,0 L9,4.5 L0,9 z"/></marker>
+    <marker id="b-ok" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-ok" d="M0,0 L9,4.5 L0,9 z"/></marker>
+    <marker id="b-bk" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-back" d="M0,0 L9,4.5 L0,9 z"/></marker>
+    <marker id="b-hu" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-human" d="M0,0 L9,4.5 L0,9 z"/></marker>
+  </defs>
+
+  <rect class="n-agent" x="130" y="10" width="340" height="44" rx="6"/>
+  <text class="t c" x="300" y="29">サブエージェントが成果物を書く</text>
+  <text class="s c" x="300" y="45">EDIT の範囲だけ書ける・書いたら trace を実行</text>
+  <line class="e" x1="300" y1="54" x2="300" y2="70" marker-end="url(#b-fg)"/>
+
+  <polygon class="n-script" points="200,100 300,70 400,100 300,130"/>
+  <text class="c" x="300" y="104">人への質問がある？</text>
+  <line class="e" x1="400" y1="100" x2="468" y2="100" marker-end="url(#b-fg)"/>
+  <text class="l c" x="434" y="92">ある</text>
+  <rect class="n-human" x="470" y="78" width="240" height="44" rx="6"/>
+  <text class="t c" x="590" y="97">人に質問する</text>
+  <text class="s c" x="590" y="113">選択肢と既定案つき（AskUserQuestion）</text>
+  <path class="e dash" d="M590 78 V32 H472" marker-end="url(#b-fg)"/>
+  <text class="l" x="600" y="58">答えを渡して呼び直す</text>
+  <text class="l" x="600" y="71">（最大3回）</text>
+
+  <line class="e" x1="300" y1="130" x2="300" y2="160" marker-end="url(#b-fg)"/>
+  <text class="l" x="307" y="150">なし</text>
+
+  <polygon class="n-script" points="190,190 300,160 410,190 300,220"/>
+  <text class="c" x="300" y="194">trace の問題が 0件？</text>
+  <line class="e" x1="410" y1="190" x2="468" y2="190" marker-end="url(#b-fg)"/>
+  <text class="l c" x="438" y="182">ある</text>
+  <rect class="n-agent" x="470" y="168" width="240" height="44" rx="6"/>
+  <text class="t c" x="590" y="187">問題の一覧を渡して直させる</text>
+  <text class="s c" x="590" y="203">漏れ・リンク切れ・ID の重複など</text>
+  <path class="e dash" d="M710 190 H760 V32 H472" marker-end="url(#b-fg)"/>
+  <text class="l" x="766" y="110">直したら</text>
+  <text class="l" x="766" y="123">再チェック</text>
+
+  <line class="e" x1="300" y1="220" x2="300" y2="250" marker-end="url(#b-fg)"/>
+  <text class="l" x="307" y="240">0件</text>
+
+  <rect class="n-human" x="170" y="250" width="260" height="44" rx="6"/>
+  <text class="t c" x="300" y="269">承認の質問（4択）</text>
+  <text class="s c" x="300" y="285">警告は先に人に見せる・答えを記録するのはフックだけ</text>
+
+  <path class="e" d="M300 294 V318 M102 318 H717"/>
+  <g class="e">
+    <path d="M102 318 V346" marker-end="url(#b-ok)"/>
+    <path d="M307 318 V346" marker-end="url(#b-hu)"/>
+    <path d="M512 318 V346" marker-end="url(#b-bk)"/>
+    <path d="M717 318 V346" marker-end="url(#b-fg)"/>
+  </g>
+
+  <rect class="n-ok" x="20" y="348" width="165" height="100" rx="6"/>
+  <text class="t c" x="102" y="368" style="fill:var(--ok)">承認</text>
+  <text class="s c" x="102" y="387">成果物を凍結</text>
+  <text class="s c" x="102" y="402">trace.md を更新</text>
+  <text class="s c" x="102" y="417">commit approve(NNN)</text>
+  <text class="s c" x="102" y="436">→ 次の工程へ進む</text>
+
+  <rect class="n-human" x="225" y="348" width="165" height="100" rx="6"/>
+  <text class="t c" x="307" y="368" style="fill:var(--human)">修正</text>
+  <text class="s c" x="307" y="387">何を直すか聞く</text>
+  <text class="s c" x="307" y="402">直して決定ログに記録</text>
+  <text class="s c" x="307" y="436">→ 承認の質問に戻る</text>
+  <path class="e-human" d="M307 448 V470 H10 V272 H168" marker-end="url(#b-hu)"/>
+  <text class="lh" x="20" y="464">もう一度承認の質問</text>
+
+  <rect class="n-back" x="430" y="348" width="165" height="100" rx="6"/>
+  <text class="t c" x="512" y="368" style="fill:var(--back)">差し戻し</text>
+  <text class="s c" x="512" y="387">1つ前の工程へ戻る</text>
+  <text class="s c" x="512" y="402">承認が取り消され凍結解除</text>
+  <text class="s c" x="512" y="417">理由と没案を決定ログへ</text>
+  <text class="s c" x="512" y="436">→ 戻った工程をやり直す</text>
+
+  <rect class="n-script" x="635" y="348" width="165" height="100" rx="6"/>
+  <text class="t c" x="717" y="368">一時中断</text>
+  <text class="s c" x="717" y="387">中断メモを残して止まる</text>
+  <text class="s c" x="717" y="402">次回 /ai-dev:dev から</text>
+  <text class="s c" x="717" y="417">続きから／最初から</text>
+  <text class="s c" x="717" y="436">を選んで再開</text>
+</svg>
+      </div></div>
+      <figcaption>要望書と実装を除く、書く工程（要件定義・spec・plan・tasks）の共通の流れです。点線のループが2つあります。人の答えを渡して呼び直すループと、trace の問題を直させるループで、どちらも片付くまで承認の質問に進めません。plan だけは複数案から人が選ぶ探索型です。</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>実装の工程：タスクごとの TDD ループ</h2>
+    <figure>
+      <div class="scroll"><div class="w3">
+<svg viewBox="0 0 860 524" role="img" aria-label="1タスクが red、green、refactor の順に進み、各段階でスクリプトがテストを実行して判定する。通らなければ同じ段階をやり直す。タスクが残っていれば次のタスクへ戻り、全部終われば承認の質問に進む。">
+  <defs>
+    <marker id="c-fg" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-fg" d="M0,0 L9,4.5 L0,9 z"/></marker>
+    <marker id="c-ok" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-ok" d="M0,0 L9,4.5 L0,9 z"/></marker>
+    <marker id="c-bk" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-back" d="M0,0 L9,4.5 L0,9 z"/></marker>
+    <marker id="c-hu" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-human" d="M0,0 L9,4.5 L0,9 z"/></marker>
+  </defs>
+
+  <!-- start -->
+  <rect class="n-script" x="40" y="10" width="140" height="44" rx="6"/>
+  <text class="m c" x="110" y="29">tdd.js start T-xx</text>
+  <text class="s c" x="110" y="45">依存が終わったタスク</text>
+  <line class="e" x1="110" y1="54" x2="110" y2="88" marker-end="url(#c-fg)"/>
+
+  <!-- RED -->
+  <rect class="n-agent" x="40" y="90" width="220" height="56" rx="6"/>
+  <text class="t c" x="150" y="112">red：失敗するテストを書く</text>
+  <text class="s c" x="150" y="130">テストだけ書ける（製品コードは不可）</text>
+  <line class="e" x1="150" y1="146" x2="150" y2="170" marker-end="url(#c-fg)"/>
+  <polygon class="n-script" points="40,200 150,170 260,200 150,230"/>
+  <text class="m c" x="150" y="197">tdd.js red</text><text class="s c" x="150" y="212">テストが失敗した？</text>
+  <line class="e-ok" x1="150" y1="230" x2="150" y2="270" marker-end="url(#c-ok)"/>
+  <text class="lo" x="157" y="255">はい</text>
+  <rect class="n-script" x="40" y="272" width="220" height="38" rx="6"/>
+  <text class="c" x="150" y="296">red を commit</text>
+  <!-- red retry -->
+  <path class="e-back" d="M40 200 H26 V118 H38" marker-end="url(#c-bk)"/>
+  <text class="lb" transform="translate(20 200) rotate(-90)" >いいえ：書き直す</text>
+  <!-- waive -->
+  <path class="e-human dash" d="M260 200 H272 V284 H262" marker-end="url(#c-hu)"/>
+  <text class="lh" transform="translate(283 262) rotate(-90)">免除</text>
+
+  <!-- red -> green -->
+  <path class="e" d="M260 300 H302 V118 H318" marker-end="url(#c-fg)"/>
+
+  <!-- GREEN -->
+  <rect class="n-agent" x="320" y="90" width="220" height="56" rx="6"/>
+  <text class="t c" x="430" y="112">green：テストを通す</text>
+  <text class="s c" x="430" y="130">最小のコード（テストは変更不可）</text>
+  <line class="e" x1="430" y1="146" x2="430" y2="170" marker-end="url(#c-fg)"/>
+  <polygon class="n-script" points="320,200 430,170 540,200 430,230"/>
+  <text class="m c" x="430" y="197">tdd.js green</text><text class="s c" x="430" y="212">テストが通った？</text>
+  <line class="e-ok" x1="430" y1="230" x2="430" y2="270" marker-end="url(#c-ok)"/>
+  <text class="lo" x="437" y="255">はい</text>
+  <rect class="n-script" x="320" y="272" width="220" height="38" rx="6"/>
+  <text class="c" x="430" y="296">green を commit</text>
+  <path class="e-back" d="M540 200 H554 V118 H542" marker-end="url(#c-bk)"/>
+  <text class="lb" transform="translate(566 200) rotate(-90)" >いいえ：直す</text>
+  <!-- back to red -->
+  <path class="e-human dash" d="M430 90 V72 H190 V88" marker-end="url(#c-hu)"/>
+  <text class="lh c" x="310" y="66">back --reason：テストの書き方が悪ければ red へ</text>
+
+  <!-- green -> refactor -->
+  <path class="e" d="M540 300 H586 V118 H598" marker-end="url(#c-fg)"/>
+
+  <!-- REFACTOR -->
+  <rect class="n-agent" x="600" y="90" width="220" height="56" rx="6"/>
+  <text class="t c" x="710" y="112">refactor：整える</text>
+  <text class="s c" x="710" y="130">振る舞いとテストは変えない</text>
+  <line class="e" x1="710" y1="146" x2="710" y2="170" marker-end="url(#c-fg)"/>
+  <polygon class="n-script" points="600,200 710,170 820,200 710,230"/>
+  <text class="m c" x="710" y="197">tdd.js refactor</text><text class="s c" x="710" y="212">テストと lint が通った？</text>
+  <line class="e-ok" x1="710" y1="230" x2="710" y2="270" marker-end="url(#c-ok)"/>
+  <text class="lo" x="717" y="255">はい</text>
+  <rect class="n-ok" x="600" y="272" width="220" height="38" rx="6"/>
+  <text class="c" x="710" y="296">タスク完了（commit）</text>
+  <path class="e-back" d="M820 200 H836 V118 H822" marker-end="url(#c-bk)"/>
+  <text class="lb" transform="translate(848 200) rotate(-90)" >いいえ：直す</text>
+
+  <!-- remaining? -->
+  <line class="e" x1="710" y1="310" x2="710" y2="340" marker-end="url(#c-fg)"/>
+  <polygon class="n-script" points="600,370 710,340 820,370 710,400"/>
+  <text class="c" x="710" y="374">残りのタスクがある？</text>
+  <path class="e" d="M600 370 H8 V32 H38" marker-end="url(#c-fg)"/>
+  <text class="l" x="20" y="362">はい：次のタスクへ（1つずつ・順に）</text>
+
+  <line class="e-ok" x1="710" y1="400" x2="710" y2="428" marker-end="url(#c-ok)"/>
+  <text class="lo" x="717" y="420">なし</text>
+  <rect class="n-human" x="560" y="430" width="260" height="58" rx="6"/>
+  <text class="t c" x="690" y="451">全体のテストを実行 → 承認の質問</text>
+  <text class="s c" x="690" y="468">承認すると レビュー の工程へ</text>
+  <text class="s c" x="690" y="481">差し戻しなら tasks へ</text>
+
+  <!-- note -->
+  <rect class="n-note" x="40" y="430" width="480" height="58" rx="6"/>
+  <text class="s" x="56" y="452">途中で tasks の問題に気づいたとき</text>
+  <text class="s" x="56" y="469">未完了のタスクが残っていても承認の質問は出せる。</text>
+  <text class="s" x="56" y="482">「差し戻し」「一時中断」は選べる。「承認」だけは記録されない。</text>
+</svg>
+      </div></div>
+      <figcaption>各段階の合否は、AI の自己申告ではなくスクリプトがテストを実際に動かして決めます。点線は例外の道です。テストの書き方が悪かったときは green から red に戻れます。新しい振る舞いがなく最初から通る検査タスクは、理由を記録して red を免除できます。</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>フックが守っていること</h2>
+    <div class="tw">
+      <table>
+        <thead><tr><th>ガード</th><th>内容</th></tr></thead>
+        <tbody>
+          <tr><td>承認は人だけ</td><td>承認の記録を書けるのはフックだけです。質問に答えが先に入っていたり、サブエージェントが質問したりすると拒否されます。</td></tr>
+          <tr><td>凍結</td><td>承認した成果物は書き換えられません。差し戻しで凍結が解けます。後で気づいた差分は <code>state.js amend</code> で補足に残します。</td></tr>
+          <tr><td>TDD の段階</td><td>red の間はテストだけ、green と refactor の間は製品コードだけ書けます。レビューと受け入れの間はコードもテストも直せません。</td></tr>
+          <tr><td>実装の承認</td><td>全タスクが完了するまで「承認」は記録されません。</td></tr>
+          <tr><td>状態とテンプレート</td><td><code>state.json</code> とテンプレートの原本は直接編集できません。</td></tr>
+          <tr><td>push</td><td>AI の push は止められます。マージと push は人が行います。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>
