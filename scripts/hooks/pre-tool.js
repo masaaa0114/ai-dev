@@ -51,6 +51,13 @@ function checkApprovalQuestion(root, input, ti) {
     const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
     const f = id && state.features[id];
     if (!f) deny(`機能 ${num} は state.json にありません。`);
+    if (phase === "design") {
+      checkDesignApproval(root, id, f);
+      continue;
+    }
+    if (c.designPending(f)) {
+      deny(`design が未承認です（状態: ${c.DESIGN_LABELS[f.design.status]}）。先に design の流れを承認してください。`);
+    }
     if (f.phase !== phase || f.status !== "in_progress") {
       deny(`${id} の今の工程は ${f.phase}（${c.statusLabel(f.status)}）です。${phase} の承認は求められません。`);
     }
@@ -79,11 +86,25 @@ function checkApprovalQuestion(root, input, ti) {
       if (!fs.existsSync(path.join(root, "specs", id, "acceptance.md"))) deny("acceptance.md がありません。state.js start で受け入れの工程を始め直してください。");
     }
     // 実装: すべてのタスクが red → green → refactor を終えていなければ、承認を求められない。
-    if (phase === "implement") {
-      const left = tdd.remaining(f);
-      if (!f.tdd || Object.keys(f.tdd).length === 0) deny("TDD の記録がありません。state.js start で実装の工程を始め直してください。");
-      if (left.length) deny(`まだ終わっていないタスクがあります: ${left.join("・")}（node tdd.js status で確かめられます）。`);
+    // 未完了のタスクがあっても質問は出せる（「差し戻し」「一時中断」を選べるように）。「承認」だけは post-tool.js が記録しない。
+    if (phase === "implement" && (!f.tdd || Object.keys(f.tdd).length === 0)) {
+      deny("TDD の記録がありません。state.js start で実装の工程を始め直してください。");
     }
+  }
+}
+
+// design の承認の質問: design の流れが作業中で、成果物とトレースに問題がないときだけ出せる。
+function checkDesignApproval(root, id, f) {
+  if (!f.design || f.design.status !== "in_progress") {
+    deny("design の流れが作業中ではないため、承認は求められません（state.js design start）。");
+  }
+  const doc = path.join(root, "specs", id, "design.md");
+  if (!fs.existsSync(doc)) deny(`成果物 specs/${id}/design.md がありません。`);
+  const r = lockResult(root, id, "design.md", fs.readFileSync(doc, "utf8"));
+  if (!r.ok) deny(`specs/${id}/design.md: ${r.reason}`);
+  const t = trace.traceFeature(root, id, f.phase);
+  if (t && t.errors.length) {
+    deny(`トレースに問題が ${t.errors.length}件あります。直してから承認を求めてください（state.js trace で確かめられます）。\n- ${t.errors.join("\n- ")}`);
   }
 }
 
@@ -92,7 +113,7 @@ function checkApprovalQuestion(root, input, ti) {
 const GIT_PUSH = /\bgit(\.exe)?\s+((-C|-c)\s+("[^"]*"|'[^']*'|\S+)\s+|--[\w-]+(=\S+)?\s+)*push\b/;
 
 // サブエージェントが使ってよい state.js の命令は、見るだけのもの（show・trace）。
-const STATE_WRITE = /state\.js["']?\s+(new|start|note|switch)\b/;
+const STATE_WRITE = /state\.js["']?\s+(new|start|note|switch|rewind|amend|design)\b/;
 
 function checkCommand(cmd, input) {
   if (GIT_PUSH.test(cmd)) deny("push は人だけが行います（AI の push は禁止）。");
@@ -116,7 +137,12 @@ function checkEdit(root, tool, ti) {
   if (c.norm(abs).startsWith(c.norm(p.templates) + "/")) deny("テンプレートの原本（.ai-dev/templates）は変更できません。");
   if (c.norm(abs) === c.norm(p.pathMd)) deny("PATH.md は state.json から自動で作られます。編集しないでください。");
 
-  if (/^specs\/\d{3}-[^/]+\/(trace|acceptance|review-checks)\.md$/i.test(c.relFromRoot(root, abs))) deny("trace.md・acceptance.md・review-checks.md は自動で作られます。編集しないでください。");
+  if (/^specs\/\d{3}-[^/]+\/(trace|acceptance|review-checks|amendments)\.md$/i.test(c.relFromRoot(root, abs))) deny("trace.md・acceptance.md・review-checks.md・amendments.md は自動で作られます。編集しないでください。");
+
+  const rel = c.relFromRoot(root, abs);
+  const dm = rel.match(/^specs\/(\d{3}-[^/]+)\/design\.md$/i);
+  const dd = rel.match(/^specs\/(\d{3}-[^/]+)\/design\/.+/i);
+  if (dm || dd) return checkDesignEdit(root, tool, ti, abs, (dm || dd)[1], !!dm);
 
   const info = c.phaseFileInfo(root, abs);
   if (!info) return checkTddEdit(root, abs);
@@ -132,6 +158,21 @@ function checkEdit(root, tool, ti) {
   const after = simulate(tool, abs, ti);
   if (after === null) return;
   const r = lockResult(root, info.featureId, c.PHASE_FILES[info.phase], after);
+  if (!r.ok) deny(r.reason);
+}
+
+// design の成果物（design.md とモック）: design の流れが作業中のときだけ書ける。承認後は凍結。
+function checkDesignEdit(root, tool, ti, abs, id, isDoc) {
+  const f = c.loadState(root).features[id];
+  if (!f) deny(`${id} は state.json にありません。scripts/state.js new で機能を作ってください。`);
+  if (f.design && f.design.status === "approved") {
+    deny("design.md とモックは承認済みなので凍結されています。直すには、人が差し戻しで戻り先に design を選ぶ必要があります。");
+  }
+  if (!f.design || f.design.status !== "in_progress") deny("design の流れが始まっていません（state.js design start）。");
+  if (!isDoc) return;
+  const after = simulate(tool, abs, ti);
+  if (after === null) return;
+  const r = lockResult(root, id, "design.md", after);
   if (!r.ok) deny(r.reason);
 }
 
