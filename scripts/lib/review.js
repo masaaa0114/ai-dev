@@ -46,6 +46,18 @@ function listAcs(root, featureId) {
   return out;
 }
 
+// design.md の「画面確認の項目」（VC）の一覧。design.md がなければ空。
+function listVisualChecks(root, featureId) {
+  const doc = readDoc(root, featureId, "design.md");
+  if (!doc) return [];
+  const { headers, rows } = trace.parseTable(trace.editBlock(doc, "visual-checks"));
+  const [iId, iTarget, iWidth, iThen, iMethod] = ["ID", "対象DSG・UX", "画面幅", "確認すること（Then）", "確認方法"].map((n) => col(headers, n));
+  const get = (r, i) => (i >= 0 ? r[i] || "" : "");
+  return rows
+    .filter((r) => /^\d{3}-VC-\d+$/.test(r[iId >= 0 ? iId : 0] || ""))
+    .map((r) => ({ id: r[iId >= 0 ? iId : 0], target: get(r, iTarget), width: get(r, iWidth), then: get(r, iThen), method: get(r, iMethod) }));
+}
+
 // review.md の指摘の一覧。
 function listFindings(root, featureId) {
   const review = readDoc(root, featureId, "review.md");
@@ -216,6 +228,7 @@ function writeAcceptance(root, featureId, f) {
   const auto = acs.filter((a) => !a.manual);
   const manual = acs.filter((a) => a.manual);
   const open = listFindings(root, featureId).filter(unresolved);
+  const visual = listVisualChecks(root, featureId);
   const lines = [
     "<!-- ai-dev が成果物とテストから自動で作るファイルです。編集しないでください。 -->",
     `# 受け入れ：${featureId}`,
@@ -233,13 +246,19 @@ function writeAcceptance(root, featureId, f) {
     "",
     ...(manual.length ? manual.map((a) => `- [ ] ${a.id}: ${a.text}（${a.reason}）`) : ["なし"]),
     "",
+    "## 画面確認の項目（design）",
+    "",
+    ...(visual.length
+      ? visual.map((v) => `- [ ] ${v.id}: [${v.width}] ${v.then}（${v.method}、対象: ${v.target}）`)
+      : ["なし（design の流れを使っていない、または項目がない）"]),
+    "",
     "## 未解決の指摘",
     "",
     ...(open.length ? open.map((x) => `- ${x.id}（${x.severity}）: ${x.text}`) : ["なし"]),
   ];
   const dest = path.join(root, "specs", featureId, "acceptance.md");
   fs.writeFileSync(dest, lines.join("\n") + "\n");
-  return { dest, auto, manual, bad: auto.filter((a) => a.tests.length === 0) };
+  return { dest, auto, manual, visual, bad: auto.filter((a) => a.tests.length === 0) };
 }
 
-module.exports = { AUTO, MANUAL, listAcs, listFindings, unresolved, runChecks, recordChecks, checkFresh, writeAcceptance, parseCoverage, headSha, dirtyFiles };
+module.exports = { AUTO, MANUAL, listAcs, listVisualChecks, listFindings, unresolved, runChecks, recordChecks, checkFresh, writeAcceptance, parseCoverage, headSha, dirtyFiles };
