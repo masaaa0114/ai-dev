@@ -21,6 +21,7 @@ const DEFAULT_PHASE_PROFILES = {
   tasks: "stable",
   implement: "stable",
   review: "stable",
+  design: "exploratory",
 };
 
 // config.json の値を、足りないところだけ既定値で補う。
@@ -28,7 +29,7 @@ function resolve(config, phase) {
   const cfg = config || {};
   const profiles = { ...DEFAULT_PROFILES, ...(cfg.profiles || {}) };
   const map = { ...DEFAULT_PHASE_PROFILES, ...(cfg.phase_profiles || {}) };
-  if (!PHASES.includes(phase)) throw new Error(`工程名が正しくありません: ${phase}`);
+  if (!PHASES.includes(phase) && phase !== "design") throw new Error(`工程名が正しくありません: ${phase}（${[...PHASES, "design"].join("・")} のどれか）`);
   const name = map[phase];
   if (!name) throw new Error(`工程 ${phase} に型が割り当てられていません（モデルを使うのは ${Object.keys(DEFAULT_PHASE_PROFILES).join("・")}）`);
   const p = profiles[name];

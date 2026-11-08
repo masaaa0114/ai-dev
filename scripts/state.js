@@ -6,6 +6,9 @@
 //   node state.js start                今の工程を始める（テンプレートをコピーして「作業中」にする）
 //   node state.js note --done X --next Y [--open Q]...   中断メモを残す
 //   node state.js switch <機能ID>      作業する機能を切り替える
+//   node state.js rewind <工程|design> --reason X   人が「差し戻し」を選んだ直後に、戻り先の工程を指定して戻す
+//   node state.js amend <対象ID> --note X --reason Y   承認済みの上流（AC など）への後からの差分を amendments.md に記録する
+//   node state.js design start         design の流れを始める（または中断から再開する）。requirements の承認後、spec の前にだけ使える
 //   node state.js trace                今の工程の時点でトレースを確かめ、specs/<機能ID>/trace.md を作る（問題があれば終了コード 1）
 const fs = require("fs");
 const path = require("path");
@@ -15,6 +18,7 @@ const { render, checkLock } = require("./lib/lock");
 const trace = require("./lib/trace");
 const tdd = require("./lib/tdd");
 const review = require("./lib/review");
+const amend = require("./lib/amend");
 
 function fail(msg) {
   console.error(`[ai-dev] ${msg}`);
@@ -72,6 +76,7 @@ function cmdStart(root) {
   const state = c.loadState(root);
   const f = currentFeature(root, state);
   if (!c.IMPLEMENTED.includes(f.phase)) fail(`${c.PHASE_LABELS[f.phase]} の工程は、この版の ai-dev ではまだ作られていません。`);
+  if (f.phase === "spec" && c.designPending(f)) fail("design が未承認です。先に design の流れを承認してください（/ai-dev:design）。");
   const dest = copyTemplate(root, state.current, f.phase);
   f.status = "in_progress";
   let extra = "";
@@ -87,10 +92,36 @@ function cmdStart(root) {
     const fresh = review.checkFresh(root, f);
     if (!fresh.ok) fail(`受け入れを始められません: ${fresh.reason}`);
     const a = review.writeAcceptance(root, state.current, f);
-    extra = `自動テストで確かめる AC ${a.auto.length}件・人が確認する AC ${a.manual.length}件。${c.relFromRoot(root, a.dest)} を作りました。`;
+    extra = `自動テストで確かめる AC ${a.auto.length}件・人が確認する AC ${a.manual.length}件・画面確認の項目 ${a.visual.length}件。${c.relFromRoot(root, a.dest)} を作りました。`;
   }
   c.saveState(root, state);
   console.log(`[ai-dev] ${state.current} の${c.PHASE_LABELS[f.phase]}を始めました。${dest ? "成果物: " + c.relFromRoot(root, dest) : ""}${extra}`);
+}
+
+// design の流れを始める（または中断から再開する）。承認の記録はフック（post-tool.js）が行う。
+function cmdDesign(root, args) {
+  if (args[0] !== "start") fail("使い方: state.js design start");
+  const state = c.loadState(root);
+  const f = currentFeature(root, state);
+  if (f.design && f.design.status === "approved") fail("design はすでに承認済みです。直すには、人が差し戻しで design を戻り先に選ぶ必要があります。");
+  if (!f.approved.includes("requirements")) fail("design は要件定義の承認のあとに始めます。");
+  if (f.phase !== "spec") fail("design は spec の承認の前（今の工程が spec のとき）にだけ始められます。");
+  const id = state.current;
+  const tplDir = c.paths(root).templates;
+  const tpl = path.join(tplDir, "design.md");
+  if (!fs.existsSync(tpl)) {
+    fs.mkdirSync(tplDir, { recursive: true });
+    fs.copyFileSync(path.join(__dirname, "..", "templates", "design.md"), tpl);
+  }
+  const dest = path.join(root, "specs", id, "design.md");
+  if (!fs.existsSync(dest)) {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, render(fs.readFileSync(tpl, "utf8"), { NNN: c.featureNumber(id), feature: id }));
+  }
+  fs.mkdirSync(path.join(root, "specs", id, "design"), { recursive: true });
+  f.design = { status: "in_progress", started_at: (f.design && f.design.started_at) || new Date().toISOString(), approved_at: null };
+  c.saveState(root, state);
+  console.log(`[ai-dev] ${id} の design の流れを始めました。成果物: specs/${id}/design.md`);
 }
 
 function cmdNote(root, args) {
@@ -129,6 +160,57 @@ function cmdTrace(root) {
   if (r.errors.length) process.exitCode = 1;
 }
 
+// 人が「差し戻し」を選んだ直後（history の最後が reject）だけ、戻り先の工程を指定できる。
+function cmdRewind(root, args) {
+  const state = c.loadState(root);
+  const f = currentFeature(root, state);
+  const target = args[0];
+  const ri = args.indexOf("--reason");
+  const reason = ri >= 0 ? (args[ri + 1] || "").trim() : "";
+  if (!["design", "requirements", "spec", "plan", "tasks", "implement"].includes(target)) fail("戻り先は design・requirements・spec・plan・tasks・implement のどれかを指定してください。");
+  if (!reason) fail('理由が必要です: node state.js rewind <工程> --reason "なぜ戻るのか"');
+  const last = f.history[f.history.length - 1];
+  if (!last || last.decision !== "reject" || last.rewound) fail("rewind は、人が承認の質問で「差し戻し」を選んだ直後にだけ使えます（AI が勝手に戻すことはできません）。");
+  if (target === "design") {
+    // design の再オープン: 工程と他の承認は変えない。再承認までゲートが他の承認を止める。
+    if (!f.design) fail("この機能は design の流れを使っていないため、戻り先にできません。");
+    f.design.status = "in_progress";
+    f.design.approved_at = null;
+    delete f.rewind_pending;
+    last.rewound = { to: "design", reason };
+    c.saveState(root, state);
+    console.log(`[ai-dev] ${state.current} の design を再オープンしました（理由: ${reason}）。design.md とモックを直し、再び承認されるまで、ほかの承認は求められません。理由を design.md の決定ログに書き、直したあと指摘を直す修正タスクを足してください（add-fix）。`);
+    return;
+  }
+  const i = c.PHASES.indexOf(target);
+  if (i > c.PHASES.indexOf(f.phase)) fail(`${c.PHASE_LABELS[target]} は今の工程（${c.PHASE_LABELS[f.phase]}）より先です。`);
+  f.approved = f.approved.filter((p) => c.PHASES.indexOf(p) < i);
+  if (i < c.PHASES.indexOf("implement")) delete f.tdd;
+  f.phase = target;
+  f.status = "in_progress";
+  delete f.review_check;
+  delete f.rewind_pending;
+  last.rewound = { to: target, reason };
+  c.saveState(root, state);
+  console.log(`[ai-dev] ${state.current} を ${c.PHASE_LABELS[target]} の工程に戻しました（理由: ${reason}）。理由を戻った工程の決定ログに書いてください。`);
+}
+
+function cmdAmend(root, args) {
+  const state = c.loadState(root);
+  currentFeature(root, state);
+  const target = args[0];
+  let note = "";
+  let reason = "";
+  for (let i = 1; i < args.length; i += 2) {
+    if (args[i] === "--note") note = args[i + 1] || "";
+    else if (args[i] === "--reason") reason = args[i + 1] || "";
+    else fail(`知らないオプションです: ${args[i]}`);
+  }
+  if (!target || !note || !reason) fail('使い方: state.js amend <対象ID（例: 001-AC-10-01）> --note "補足" --reason "なぜ"');
+  const file = amend.add(root, state.current, { target, note, reason });
+  console.log(`[ai-dev] ${c.relFromRoot(root, file)} に補足を記録しました。承認済みの成果物は変えていません。承認の質問のときに、この差分を人に見せてください。`);
+}
+
 function cmdShow(root) {
   const state = c.loadState(root);
   const ids = Object.keys(state.features).sort();
@@ -137,17 +219,19 @@ function cmdShow(root) {
     const f = state.features[id];
     const mark = id === state.current ? "▶" : " ";
     console.log(`${mark} ${id}: ${c.PHASE_LABELS[f.phase]}（${c.statusLabel(f.status)}） 承認済み: ${f.approved.map((p) => c.PHASE_LABELS[p]).join("・") || "なし"}`);
+    if (f.design) console.log(`    design: ${c.DESIGN_LABELS[f.design.status] || f.design.status}`);
   }
   const f = state.current && state.features[state.current];
   if (!f) return;
   // 実際のファイルと合っているかを確かめる（4-3）。
   const problems = [];
-  for (const phase of [...f.approved, f.phase]) {
-    const file = c.PHASE_FILES[phase];
+  const checkFiles = [...f.approved, f.phase].map((p) => ({ phase: p, file: c.PHASE_FILES[p] }));
+  if (f.design) checkFiles.push({ phase: "design", file: "design.md", design: true });
+  for (const { phase, file, design } of checkFiles) {
     if (!file) continue;
     const doc = path.join(root, "specs", state.current, file);
     if (!fs.existsSync(doc)) {
-      if (f.approved.includes(phase) || f.status === "in_progress") problems.push(`${file} がありません`);
+      if (design || f.approved.includes(phase) || f.status === "in_progress") problems.push(`${file} がありません`);
       continue;
     }
     const tpl = path.join(c.paths(root).templates, file);
@@ -160,6 +244,8 @@ function cmdShow(root) {
   if (f.tdd && Object.keys(f.tdd).length) {
     console.log(`TDD の進み具合: ${Object.keys(f.tdd).sort().map((t) => `${t}=${tdd.STEP_LABELS[f.tdd[t].step].split("（")[0]}`).join(" / ")}`);
   }
+  const nAmend = amend.count(root, state.current);
+  if (nAmend) console.log(`凍結後の補足: ${nAmend}件（specs/${state.current}/amendments.md）`);
   if (f.resume_note) console.log(`中断メモ: やったこと=${f.resume_note.done || "-"} / 次=${f.resume_note.next || "-"}${f.resume_note.open_questions.length ? " / 未解決=" + f.resume_note.open_questions.join("; ") : ""}`);
   console.log(problems.length ? `確認が必要なこと:\n- ${problems.join("\n- ")}` : "ファイルの状態: 問題なし");
 }
@@ -172,4 +258,7 @@ else if (cmd === "start") cmdStart(root);
 else if (cmd === "note") cmdNote(root, args);
 else if (cmd === "switch") cmdSwitch(root, args[0]);
 else if (cmd === "trace") cmdTrace(root);
-else fail("使い方: state.js show | new <slug> | start | note --done X --next Y [--open Q] | switch <機能ID> | trace");
+else if (cmd === "design") cmdDesign(root, args);
+else if (cmd === "rewind") cmdRewind(root, args);
+else if (cmd === "amend") cmdAmend(root, args);
+else fail("使い方: state.js show | new <slug> | start | design start | note --done X --next Y [--open Q] | switch <機能ID> | trace | rewind <工程|design> --reason X | amend <ID> --note X --reason Y");

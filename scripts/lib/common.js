@@ -24,7 +24,15 @@ const PHASE_LABELS = {
   implement: "実装",
   review: "レビュー",
   acceptance: "受け入れ",
+  design: "design",
 };
+
+const DESIGN_LABELS = { in_progress: "作業中", paused: "中断", approved: "承認済み" };
+
+// design の流れを使っている機能で、まだ承認されていないか
+function designPending(f) {
+  return !!(f.design && f.design.status !== "approved");
+}
 
 // .ai-dev/ があるフォルダをプロジェクトの本体とみなす。なければ null（ai-dev を使っていないプロジェクト）。
 function findProjectRoot(startDir) {
@@ -124,7 +132,9 @@ function renderPathMd(state) {
   for (const id of ids) {
     const f = state.features[id];
     const mark = id === state.current ? "▶ " : "";
-    const approved = f.approved.map((p) => PHASE_LABELS[p] || p).join("・") || "なし";
+    const approvedList = f.approved.map((p) => PHASE_LABELS[p] || p);
+    if (f.design) approvedList.push(`design（${DESIGN_LABELS[f.design.status] || f.design.status}）`);
+    const approved = approvedList.join("・") || "なし";
     lines.push(`| ${mark}${id} | ${PHASE_LABELS[f.phase] || f.phase} | ${statusLabel(f.status)} | ${approved} |`);
   }
   const cur = state.current && state.features[state.current];
@@ -145,6 +155,8 @@ module.exports = {
   PHASE_FILES,
   PHASE_LABELS,
   IMPLEMENTED,
+  DESIGN_LABELS,
+  designPending,
   findProjectRoot,
   paths,
   loadState,
