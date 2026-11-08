@@ -20,13 +20,12 @@ description: ai-dev の design の流れ（進行役）。UI を持つ機能の�
 - 見た目の好みを AI が決めない。決めるのは人。AI は案と根拠を出す。
 
 ## 2. 始める前に
-1. `node "<scripts>/state.js" show` で、作業中の機能と、その機能の工程の状態を確かめる。機能がなければ、人に `/ai-dev:dev` で機能を作ってもらう。
-2. `specs/<機能ID>/request.md` と、あれば `requirements.md`・`spec.md` を読む。**requirements が承認済みであること**をすすめる（REQ に対応する部品を決めるため）。承認前でも進められるが、その場合は人に伝える。
+1. `node "<scripts>/state.js" show` で、作業中の機能と、その機能の工程の状態を確かめる。機能がなければ、人に `/ai-dev:dev` で機能を作ってもらう。そのうえで `node "<scripts>/state.js" design start` を実行する（`design.md` と `design/` フォルダができ、design が「作業中」になる。中断していたときは再開になる）。
+2. `specs/<機能ID>/request.md` と `requirements.md`、あれば `spec.md` を読む。**requirements が承認済みで、今の工程が spec であること**は条件です（満たさないと `design start` が失敗する。REQ に対応する部品を決めるため）。
 3. この機能に画面があるか確かめる。画面がない機能（CLI、API だけ）なら、`design.md` の各章を「該当なし（理由）」にして承認の質問に進んでよい。
-4. `specs/<機能ID>/design.md` がなければ、`templates/design.md` をコピーする（`{{feature}}`、`{{NNN}}` を置き換える）。
 
 ## 3. サブエージェントを呼ぶ前に
-`node "<scripts>/profile.js" show plan` を実行する。（`profile.js` は design をまだ知らない。design は plan と同じ探索型なので、plan の出力を使う。）
+`node "<scripts>/profile.js" show design` を実行する。
 - 出力の `model` を Agent ツールの `model` に渡す。
 - 出力の `style` と `label` を、プロンプトの先頭に「この工程は<label>です。<style>」として添える。
 
@@ -54,16 +53,18 @@ description: ai-dev の design の流れ（進行役）。UI を持つ機能の�
 - 画面確認の項目は、**誰が見ても合否が一致する書き方**にする（「見やすい」は禁止。「画面幅 360px で、キーの縦横が 48px 以上」のように書く）。
 
 ## 5. 承認
-`design.md` と採用モックを人に見せ、AskUserQuestion で聞く。**この段階では、承認の記録をフックに任せない**（フックは design を知らない）。そのため、次の形にする。
-- question: `design: <機能ID> のデザインを承認しますか？`（`[approve:...]` のタグは付けない）
-- header: `デザイン承認`
-- options（この順・このラベル）: `承認`／`修正`／`差し戻し`／`一時中断`。description に、選ぶと何が起きるかを1行で書く。
+`design.md` と採用モックを人に見せ、AskUserQuestion で聞く。承認の記録はフックが行う。
+- question: `[approve:<番号>:design] <機能ID> のデザインを承認しますか？`
+- header: `承認`
+- options（この順・このラベル）: `承認`／`修正`／`差し戻し`／`一時中断`。description に、選ぶと何が起きるかを1行で書く。`answers` は指定しない。
+- 質問の前に `node "<scripts>/state.js" trace` を実行する。**問題**があると、質問はフックに止められる（VC が存在しない DSG を参照している、など）。
 
 答えのあとの動き：
-- **承認**: `design.md` の §0 の状態を `承認済み` にし、承認日を書く。決定ログに1行足す。`git add specs/<機能ID>` → `git commit -m "approve(<番号>): design"`。dev の流れ（spec 以降）に進めてよいと伝える。
+- **承認**: フックが記録した結果（`[ai-dev] ...`）に従う。design.md とモックは凍結される。`git add specs/<機能ID>` → `git commit -m "approve(<番号>): design"`。`design.md` §0 の状態欄は人が読むための表示なので、承認のコミットの前に `承認済み` に書き換える必要はない（凍結後は書けない）。状態は `state.js show` の表示を正とする。dev の流れ（spec 以降）に進めてよいと伝える。
 - **修正**: 何を直すかを聞き、4.3 に戻る。
-- **差し戻し**: 4.2（案出し）に戻る。理由と没案を決定ログに書く。
-- **一時中断**: `design.md` の §0 の状態を `中断` にし、やったこと・次にやること・未解決の質問を決定ログに1行で残して止める。
+- **差し戻し**: 状態は作業中のまま。4.2（案出し）に戻る。理由と没案を決定ログに書く。
+- **一時中断**: フックが design を `paused`（中断）にする。やったこと・次にやること・未解決の質問を決定ログに1行で残して止める。再開は `state.js design start`。
 
-## 6. dev の流れとのつながり（今は手動）
-承認済みの `design.md` と `design/mock.html` は、後続の工程が読む入力になる。**今はスクリプトが強制しない**ので、`/ai-dev:dev` で spec・plan・tasks・implement を進めるとき、進行役はサブエージェントのプロンプトに「`specs/<機能ID>/design.md` と `design/mock.html` を読むこと」を足す。
+## 6. dev の流れとのつながり
+承認済みの design があると、spec 以降の工程がゲートで守られる（design が未承認の間は、spec の承認の質問と `state.js start` が止まる）。spec・plan・tasks・implement・review のサブエージェントには、引き続き「`specs/<機能ID>/design.md` と `design/mock.html` を読むこと」をプロンプトに添える。
+レビュー・受け入れから `design` を戻り先に選ぶと、design が再オープンされる（ほかの承認は取り消されないが、再承認まで他の承認が止まる）。そのときは、この流れの 4.3（直す）から進め、決定ログに理由を書く。
