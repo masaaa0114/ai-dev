@@ -3,6 +3,7 @@
 //
 //   node setup.js detect                     前提を確かめ、config.json の案を JSON で表示する（ファイルは作らない）
 //   node setup.js apply [--set key=value]... 準備をする。--set で案の値を上書きする（例: --set test_command="npm test"）
+//   node setup.js sync-templates [--overwrite]  プラグインの新しいテンプレートを準備済みのプロジェクトに届ける（既定では内容が違うものは一覧に出すだけ）
 //
 // コミットはしない。/dev が中身を人に見せてからコミットする。
 const fs = require("fs");
@@ -43,7 +44,7 @@ function detect(root) {
       stable: { label: "安定型", model: "sonnet", style: "答えのあるものを、正確さと再現性を重視して作る。推測で埋めず、根拠のある案を1つ出す。迷う点は人への質問に書く。" },
       exploratory: { label: "探索型", model: "opus", style: "答えのないものを、複数の案を出して比べる。案ごとに利点・欠点・没案の理由を示し、推奨を1つ添える。決めるのは人。" },
     },
-    phase_profiles: { requirements: "stable", spec: "stable", plan: "exploratory", tasks: "stable", implement: "stable", review: "stable" },
+    phase_profiles: { requirements: "stable", spec: "stable", plan: "exploratory", tasks: "stable", implement: "stable", review: "stable", design: "exploratory" },
     branch_rules: { feature: "feature/{NNN}-{slug}", task: "task/{NNN}-T-{xx}" },
   };
   const reasons = {};
@@ -87,7 +88,7 @@ function detect(root) {
   if (!config.lint_command) reasons.lint_command = "見つからなかった（人に聞く）";
   reasons.coverage_min = "標準の値 [推定]";
   reasons.profiles = "標準の値（安定型=sonnet、探索型=opus）";
-  reasons.phase_profiles = "標準の値（plan だけ探索型、ほかは安定型）";
+  reasons.phase_profiles = "標準の値（plan と design が探索型、ほかは安定型）";
   if (!config.coverage_command) reasons.coverage_command = "見つからなかった（空のままだとカバレッジは未計測の警告になる。人に聞く）";
   return { checks, config, reasons };
 }
@@ -158,6 +159,7 @@ function apply(root, sets) {
   }
   const ign = appendLines(path.join(root, ".gitignore"), GITIGNORE_LINES);
   if (ign.length) done.push(`.gitignore に追記しました: ${ign.join(", ")}`);
+  if (writeIfMissing(path.join(root, ".gitattributes"), "* text=auto eol=lf\n")) done.push(".gitattributes を作りました（改行を LF にそろえます）");
   const deny = mergeDeny(path.join(root, ".claude", "settings.json"));
   if (deny.length) done.push(`.claude/settings.json の deny に追記しました: ${deny.join(", ")}`);
   if (writeIfMissing(path.join(root, "specs", "constitution.md"), "# constitution\n\nこのプロジェクトで決まったルールだけを書きます。\n")) done.push("specs/constitution.md を作りました");
@@ -169,13 +171,46 @@ function apply(root, sets) {
   return done;
 }
 
+// プラグインの templates/ の新しいものを、準備済みのプロジェクトの .ai-dev/templates/ に届ける。
+// 内容が違うものは、既定では一覧に出すだけ。overwrite のときだけ上書きする。
+function syncTemplates(root, overwrite) {
+  const tplDir = path.join(root, ".ai-dev", "templates");
+  if (!fs.existsSync(path.join(root, ".ai-dev", "config.json"))) throw new Error("このプロジェクトはまだ準備していません（.ai-dev/config.json がありません）。setup.js apply で準備してください。");
+  fs.mkdirSync(tplDir, { recursive: true });
+  const res = { copied: [], differs: [], overwritten: [], same: [] };
+  for (const f of fs.readdirSync(PLUGIN_TEMPLATES)) {
+    const src = fs.readFileSync(path.join(PLUGIN_TEMPLATES, f), "utf8");
+    const dest = path.join(tplDir, f);
+    if (!fs.existsSync(dest)) {
+      fs.writeFileSync(dest, src);
+      res.copied.push(f);
+    } else if (fs.readFileSync(dest, "utf8") === src) res.same.push(f);
+    else if (overwrite) {
+      fs.writeFileSync(dest, src);
+      res.overwritten.push(f);
+    } else res.differs.push(f);
+  }
+  return res;
+}
+
+const SYNC_NOTE = "注意: 進行中の機能の成果物は、作ったときのテンプレートで LOCK の範囲を検査されます。上書きすると、その機能の成果物が LOCK の検査に通らなくなることがあります。進行中の機能がないときに --overwrite を使ってください。";
+
 function main() {
   const [cmd, ...args] = process.argv.slice(2);
   const root = path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd());
   try {
     if (cmd === "detect") console.log(JSON.stringify(detect(root), null, 2));
-    else if (cmd === "apply") console.log(apply(root, parseSets(args)).map((l) => `[ai-dev] ${l}`).join("\n"));
-    else throw new Error("使い方: setup.js detect | apply [--set key=value]...");
+    else if (cmd === "sync-templates") {
+      const r = syncTemplates(root, args.includes("--overwrite"));
+      const lines = [];
+      if (r.copied.length) lines.push(`コピーしました: ${r.copied.join(", ")}`);
+      if (r.overwritten.length) lines.push(`上書きしました: ${r.overwritten.join(", ")}`);
+      if (r.differs.length) lines.push(`内容が違います（上書きしていません。上書きするなら --overwrite）: ${r.differs.join(", ")}`);
+      if (!r.copied.length && !r.overwritten.length && !r.differs.length) lines.push("テンプレートはすべて最新です。");
+      lines.push(SYNC_NOTE);
+      console.log(lines.map((l) => `[ai-dev] ${l}`).join("\n"));
+    } else if (cmd === "apply") console.log(apply(root, parseSets(args)).map((l) => `[ai-dev] ${l}`).join("\n"));
+    else throw new Error("使い方: setup.js detect | apply [--set key=value]... | sync-templates [--overwrite]");
   } catch (err) {
     console.error(`[ai-dev] ${err.message}`);
     process.exit(1);
@@ -183,4 +218,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { detect, apply, DENY_RULES, GITIGNORE_LINES };
+module.exports = { detect, apply, syncTemplates, DENY_RULES, GITIGNORE_LINES };
