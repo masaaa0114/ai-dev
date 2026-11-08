@@ -180,7 +180,7 @@ test("差し戻し → implement: 修正タスク（F-xx）を足して TDD で�
   assert.match(tdd(root, "add-fix", "--title", "x", "--ac", "001-AC-99-99").err, /requirements.md にない AC/);
   const a = tdd(root, "add-fix", "--title", "入力の検証を足す", "--ac", "001-AC-01-02", "--finding", "001-R-01");
   assert.equal(a.code, 0, a.err);
-  assert.equal(h.ask(root, "001", "implement").denied, true);
+  assert.match(h.answer(root, "001", "implement", "承認").context, /記録していません/);
   doTask(root, "001-F-01", "tests/fix.test.js", "// 001-AC-01-02 検証がないと失敗する\n", "src/fix.txt");
   assert.equal(h.ask(root, "001", "implement").denied, false);
   h.answer(root, "001", "implement", "承認");

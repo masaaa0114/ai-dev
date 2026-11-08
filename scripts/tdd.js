@@ -4,7 +4,7 @@
 //
 //   node tdd.js status               タスクごとの進み具合と、今着手できるタスクを表示する
 //   node tdd.js start <タスクID>     タスクを始める（red の段階に入る）
-//   node tdd.js red                  red を検証する: テストが書かれ、実際に失敗していること → green へ
+//   node tdd.js red [--waive 理由]   red を検証する: テストが書かれ、実際に失敗していること → green へ（--waive: 既存の成果物を調べるだけで、最初から通ってよいタスク）
 //   node tdd.js green                green を検証する: テストが通ること（テストは書き換えていないこと）→ refactor へ
 //   node tdd.js refactor             refactor を検証する: テスト（と lint）が通ること → タスク完了
 //   node tdd.js back --reason 理由   green から red に戻る（テストの書き方が悪かったとき）
@@ -117,7 +117,7 @@ function cmdStart(ctx, id) {
   console.log(`  やること: ${task.title}\n  対象: ${[...task.acs, ...task.specs].join("・") || "-"}\n  テストのファイル: ${task.testFiles.join("・") || "（tasks.md に指定なし）"}\n  テスト名か本文に ${ids.join("・")} を含めてください。`);
 }
 
-function cmdRed(ctx) {
+function cmdRed(ctx, args) {
   const { id, entry, task } = activeOrFail(ctx, "red");
   const now = snap(ctx, task);
   const src = tdd.changed(entry.base.src, now.src);
@@ -129,11 +129,23 @@ function cmdRed(ctx) {
   const missing = ids.filter((x) => !body.includes(x));
   if (missing.length) fail(`書いたテストに、対象の ID が入っていません: ${missing.join("・")}\n（AC とテストの対応を確かめるため、テスト名か本文に ID を入れます）`);
 
+  const wi = args.indexOf("--waive");
+  const waive = wi >= 0 ? (args[wi + 1] || "").trim() : "";
+  if (wi >= 0 && !waive) fail('--waive には理由が必要です: node tdd.js red --waive "なぜ最初から通るのか"');
   const r = runTests(ctx, "red を検証（テストが失敗するはず）");
+  if (r.code === 0 && waive) {
+    // 既存の成果物を調べるだけのタスク。red は免除し、理由を記録に残す。
+    entry.tests = now.tests;
+    entry.step = "green";
+    record(entry, "red-waived", { exit: r.code, tests, reason: waive });
+    const msg = commit(ctx, `red(${id}): ${task.title}（red 免除: ${waive}）`);
+    save(ctx);
+    return console.log(`${r.tail}\n[ai-dev] red を免除しました（理由: ${waive}）。${msg}\n[ai-dev] 新しい振る舞いがないので、そのまま node tdd.js green → refactor で進めてください。`);
+  }
   if (r.code === 0) {
     record(entry, "red-rejected", { exit: r.code });
     save(ctx);
-    fail(`テストが通ってしまいました。red ではありません。まだ無い振る舞いを確かめるテストに直してください。\n${r.tail}`);
+    fail(`書いたテストが、最初から通ってしまいました。\n  何が起きたか: TDD では、まず「まだ実現していないこと」を確かめるテストを書き、失敗するのを見てから作ります（red）。このテストは今のコードで通るので、何も確かめられていません。\n  どうするか: (1) まだ無い振る舞いを確かめるテストに直す。(2) 既存の成果物を調べるだけのタスクなら、node tdd.js red --waive "理由" で免除する（理由は記録に残ります）。\n${r.tail}`);
   }
   entry.tests = now.tests;
   entry.step = "green";
@@ -233,9 +245,9 @@ const [cmd, ...args] = process.argv.slice(2);
 const ctx = setup();
 if (cmd === "status") cmdStatus(ctx);
 else if (cmd === "start") cmdStart(ctx, args[0]);
-else if (cmd === "red") cmdRed(ctx);
+else if (cmd === "red") cmdRed(ctx, args);
 else if (cmd === "green") cmdGreen(ctx);
 else if (cmd === "refactor") cmdRefactor(ctx);
 else if (cmd === "back") cmdBack(ctx, args);
 else if (cmd === "add-fix") cmdAddFix(ctx, args);
-else fail("使い方: tdd.js status | start <タスクID> | red | green | refactor | back --reason 理由 | add-fix --title X --ac <AC ID>");
+else fail("使い方: tdd.js status | start <タスクID> | red [--waive 理由] | green | refactor | back --reason 理由 | add-fix --title X --ac <AC ID>");

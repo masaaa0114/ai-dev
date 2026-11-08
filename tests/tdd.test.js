@@ -51,7 +51,7 @@ test("red: テストが通ってしまうなら red ではない（先に進め�
   write(root, "tests/a.test.js", TEST_BODY);
   const r = tdd(root, "red");
   assert.equal(r.code, 1);
-  assert.match(r.err, /red ではありません/);
+  assert.match(r.err, /最初から通ってしまいました/);
   assert.equal(h.state(root).features["001-login"].tdd["001-T-01"].step, "red");
 });
 
@@ -118,11 +118,12 @@ test("test_command が空なら始められない", () => {
   assert.match(tdd(root, "start", "001-T-01").err, /test_command が空/);
 });
 
-test("実装の承認: 終わっていないタスクがあると求められない。全部終わると求められて、記録される", () => {
+test("実装の承認: 未完了でも質問は出せるが「承認」は記録されない。全部終わると承認が記録される", () => {
   const root = projectInImplement();
-  const ng = h.ask(root, "001", "implement");
-  assert.equal(ng.denied, true);
-  assert.match(ng.reason, /001-T-01/);
+  assert.equal(h.ask(root, "001", "implement").denied, false);
+  const ng = h.answer(root, "001", "implement", "承認");
+  assert.match(ng.context, /記録していません/);
+  assert.equal(h.state(root).features["001-login"].phase, "implement");
   for (const [id, tf, src] of [["001-T-01", "tests/a.test.js", "src/a.txt"], ["001-T-02", "tests/b.test.js", "src/b.txt"]]) {
     assert.equal(tdd(root, "start", id).code, 0, id);
     write(root, tf, id === "001-T-01" ? TEST_BODY : "// 紐づく ID なし\n");
@@ -145,4 +146,48 @@ test("実装から差し戻すと tasks に戻り、TDD の記録は作り直さ
   const f = h.state(root).features["001-login"];
   assert.equal(f.phase, "tasks");
   assert.equal(f.tdd, undefined);
+});
+
+test("未完了のタスクがあっても「差し戻し」で tasks に戻れる", () => {
+  const root = projectInImplement();
+  tdd(root, "start", "001-T-01");
+  assert.equal(h.ask(root, "001", "implement").denied, false);
+  h.answer(root, "001", "implement", "差し戻し");
+  assert.equal(h.state(root).features["001-login"].phase, "tasks");
+});
+
+test("red --waive: 最初から通るテストを、理由つきで免除して green に進める", () => {
+  const root = projectInImplement();
+  write(root, "src/a.txt", "もうある");
+  h.git(root, "add", "-A");
+  h.git(root, "-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-q", "-m", "pre");
+  tdd(root, "start", "001-T-01");
+  write(root, "tests/a.test.js", TEST_BODY);
+  assert.match(tdd(root, "red", "--waive").err, /理由が必要/);
+  const r = tdd(root, "red", "--waive", "既存の成果物の検査だけ");
+  assert.equal(r.code, 0, r.err + r.out);
+  const e = h.state(root).features["001-login"].tdd["001-T-01"];
+  assert.equal(e.step, "green");
+  assert.equal(e.history.pop().event, "red-waived");
+});
+
+test("state.js rewind: 人が差し戻しを選んだ直後だけ使える", () => {
+  const root = projectInImplement();
+  const ng = h.node(root, "state.js", ["rewind", "tasks", "--reason", "x"]);
+  assert.equal(ng.code, 1);
+  assert.match(ng.err, /直後にだけ/);
+  h.answer(root, "001", "implement", "差し戻し");
+  const ok = h.node(root, "state.js", ["rewind", "requirements", "--reason", "AC が足りない"]);
+  assert.equal(ok.code, 0, ok.err);
+  assert.equal(h.state(root).features["001-login"].phase, "requirements");
+  assert.equal(h.node(root, "state.js", ["rewind", "spec", "--reason", "二度目"]).code, 1);
+});
+
+test("state.js amend: 凍結後の補足を amendments.md に記録する（成果物は変えない）", () => {
+  const root = projectInImplement();
+  const r = h.node(root, "state.js", ["amend", "001-AC-01-01", "--note", "人の確認が要る", "--reason", "自動では確かめきれない"]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(h.read(root, "specs/001-login/amendments.md"), /001-AC-01-01 \| 人の確認が要る/);
+  assert.equal(edit(root, "specs/001-login/amendments.md").denied, true);
+  assert.match(h.node(root, "state.js", ["show"]).out, /凍結後の補足: 1件/);
 });
