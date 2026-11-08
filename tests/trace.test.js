@@ -86,3 +86,57 @@ test("タグの引き継ぎ: 元の REQ より強いタグは警告", () => {
   assert.deepEqual(r.errors, []);
   assert.deepEqual(r.warnings, ["タグの引き継ぎ: 001-AC-01-01 は [確定] ですが、元の 001-REQ-01 は [推定] です"]);
 });
+
+// ---- design.md（DSG・UX・VC） ----
+const dblock = (layout, usability, visual) =>
+  block("layout", ["ID", "部品", "対象SPEC", "配置・サイズ", "出どころ"], layout) +
+  block("usability", ["ID", "基準", "測り方", "出どころ"], usability) +
+  block("visual-checks", ["ID", "対象DSG・UX", "画面幅", "確認すること（Then）", "確認方法", "出どころ"], visual);
+const withDesign = (d, ...args) => ({ ...d, "design.md": dblock(...args) });
+const BASE = () => docs({ reqs: REQS, acs: ACS, specs: SPECS });
+const D_OK = [
+  [["001-DSG-01", "表示", "001-SPEC-01", "上", "[確定]"]],
+  [["001-UX-01", "キー 48px", "計測", "[推定]"]],
+  [["001-VC-01", "001-DSG-01<br>001-UX-01", "360px", "表示が見える", "スクリーンショット", "[推定]"]],
+];
+
+test("design: DSG・UX・VC のつながりがそろっていれば、問題も警告もない", () => {
+  const r = analyze(withDesign(BASE(), ...D_OK), "spec", "001");
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(r.warnings, []);
+});
+
+test("design: ID の形・機能の番号・重複は止める", () => {
+  const r = analyze(withDesign(BASE(), [["001-DSG-1", "a", "", "", ""], ["002-DSG-01", "b", "", "", ""], ["001-DSG-02", "c", "", "", ""], ["001-DSG-02", "d", "", "", ""]], [], []), "spec", "001");
+  assert.ok(r.errors.some((e) => e.includes("ID の形が違います: 001-DSG-1")));
+  assert.ok(r.errors.some((e) => e.includes("機能の番号が違います: 002-DSG-01")));
+  assert.ok(r.errors.some((e) => e.includes("ID が重なっています: 001-DSG-02")));
+});
+
+test("design: VC が存在しない DSG を参照していたらリンク切れ（error）", () => {
+  const d = [D_OK[0], D_OK[1], [["001-VC-01", "001-DSG-09", "360px", "x", "スクリーンショット", "[推定]"]]];
+  const r = analyze(withDesign(BASE(), ...d), "spec", "001");
+  assert.ok(r.errors.some((e) => e.includes("001-VC-01 が参照している 001-DSG-09 がありません")));
+});
+
+test("design: 未定義の SPEC への参照は、spec の承認前なら警告・承認後なら error", () => {
+  const d = [[["001-DSG-01", "表示", "001-SPEC-77", "上", "[確定]"]], D_OK[1], D_OK[2]];
+  const before = analyze(withDesign(BASE(), ...d), "requirements", "001");
+  assert.ok(before.warnings.some((w) => w.includes("001-SPEC-77")));
+  assert.ok(!before.errors.some((e) => e.includes("001-SPEC-77")));
+  const after = analyze(withDesign(BASE(), ...d), "plan", "001");
+  assert.ok(after.errors.some((e) => e.includes("001-SPEC-77")));
+});
+
+test("design: VC のない DSG・UX は警告（孤立）、plan 以降で SPEC につながらない DSG も警告", () => {
+  const d = [
+    [["001-DSG-01", "表示", "", "上", "[確定]"], ["001-DSG-02", "キー", "001-SPEC-01", "下", "[確定]"]],
+    D_OK[1],
+    [["001-VC-01", "001-DSG-01", "360px", "x", "スクリーンショット", "[推定]"]],
+  ];
+  const r = analyze(withDesign(BASE(), ...d), "plan", "001");
+  assert.ok(r.warnings.some((w) => w.includes("001-DSG-02 を確かめる画面確認の項目")));
+  assert.ok(r.warnings.some((w) => w.includes("001-UX-01 を確かめる画面確認の項目")));
+  assert.ok(r.warnings.some((w) => w.includes("001-DSG-01 はどの SPEC にもつながっていません")));
+  assert.ok(!r.warnings.some((w) => w.includes("001-DSG-02 はどの SPEC")));
+});

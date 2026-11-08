@@ -11,16 +11,21 @@ const KINDS = {
   AC: { file: "requirements.md", block: "acceptance", phase: "requirements", label: "受け入れ条件" },
   SPEC: { file: "spec.md", block: "behaviors", phase: "spec", label: "振る舞い" },
   T: { file: "tasks.md", block: "tasks", phase: "tasks", label: "タスク" },
+  // design.md の ID は工程で絞らない（phase: null）。design.md があれば読む。
+  DSG: { file: "design.md", block: "layout", phase: null, label: "画面の部品" },
+  UX: { file: "design.md", block: "usability", phase: null, label: "使い勝手の基準" },
+  VC: { file: "design.md", block: "visual-checks", phase: null, label: "画面確認の項目" },
 };
+const DESIGN_KINDS = ["DSG", "UX", "VC"];
 // ID を定義はしないが、リンク切れを確かめる表。
 const REF_BLOCKS = [
   { file: "plan.md", block: "files", phase: "plan", label: "作る・変えるファイルの表" },
   { file: "review.md", block: "findings", phase: "review", label: "指摘の表" },
 ];
 
-const TRACE_FILES = ["requirements.md", "spec.md", "plan.md", "tasks.md", "review.md"];
-const ID_ANY = /\b\d{3}-(?:REQ|AC|SPEC|T)-\d+(?:-\d+)?\b/g;
-const ID_FULL = /^(\d{3})-(REQ|AC|SPEC|T)-(\d+(?:-\d+)?)$/;
+const TRACE_FILES = ["requirements.md", "spec.md", "plan.md", "tasks.md", "review.md", "design.md"];
+const ID_ANY = /\b\d{3}-(?:REQ|AC|SPEC|T|DSG|UX|VC)-\d+(?:-\d+)?\b/g;
+const ID_FULL = /^(\d{3})-(REQ|AC|SPEC|T|DSG|UX|VC)-(\d+(?:-\d+)?)$/;
 const TAG = /\[(確定|推定|要確認)\]/;
 const TAG_RANK = { 要確認: 0, 推定: 1, 確定: 2 };
 
@@ -67,7 +72,7 @@ function analyze(docs, upTo, num) {
   const refRows = [];
 
   for (const [kind, def] of Object.entries(KINDS)) {
-    if (!included(def.phase, upTo) || docs[def.file] === undefined) continue;
+    if (docs[def.file] === undefined || (def.phase !== null && !included(def.phase, upTo))) continue;
     const { headers, rows } = parseTable(editBlock(docs[def.file], def.block));
     const tagCol = headers.indexOf("出どころ");
     const prioCol = headers.indexOf("優先度");
@@ -100,8 +105,15 @@ function analyze(docs, upTo, num) {
   }
 
   // リンク切れ: 参照している ID が定義されていない。
+  // design.md の行が REQ・AC・SPEC を参照していて、まだ定義がないときは、spec の承認の前なら警告（対応づけは後になる）。
+  const afterSpec = c.PHASES.indexOf(upTo) > c.PHASES.indexOf("spec");
   for (const it of items.values()) {
-    for (const r of it.refs) if (!items.has(r)) errors.push(`リンク切れ: ${it.id} が参照している ${r} がありません`);
+    for (const r of it.refs) {
+      if (items.has(r)) continue;
+      const msg = `リンク切れ: ${it.id} が参照している ${r} がありません`;
+      const soft = DESIGN_KINDS.includes(it.kind) && ["REQ", "AC", "SPEC"].includes(kindOf(r)) && !afterSpec;
+      (soft ? warnings : errors).push(msg);
+    }
   }
   for (const rr of refRows) {
     for (const r of rr.refs) if (!items.has(r)) errors.push(`リンク切れ: ${rr.where} が参照している ${r} がありません`);
@@ -110,7 +122,7 @@ function analyze(docs, upTo, num) {
   const all = (kind) => [...items.values()].filter((it) => it.kind === kind);
   const referrers = (id, kind) => all(kind).filter((it) => it.refs.includes(id));
   const active = (req) => !/won'?t/i.test(req.priority);
-  const has = (kind) => included(KINDS[kind].phase, upTo) && docs[KINDS[kind].file] !== undefined;
+  const has = (kind) => docs[KINDS[kind].file] !== undefined && (KINDS[kind].phase === null || included(KINDS[kind].phase, upTo));
 
   // 漏れ（止める）と孤立（警告）。
   if (has("AC")) {
@@ -127,6 +139,18 @@ function analyze(docs, upTo, num) {
     for (const t of all("T")) if (!t.refs.some((r) => ["AC", "SPEC"].includes(kindOf(r)))) warnings.push(`孤立: ${t.id} はどの AC・SPEC にもつながっていません`);
     const cycle = findCycle(all("T"));
     if (cycle) errors.push(`タスクの順番が循環しています: ${cycle.join(" → ")}`);
+  }
+
+  // design.md: 確かめる VC がない DSG・UX、SPEC につながっていない DSG（plan 以降）は警告。
+  if (has("VC")) {
+    for (const kind of ["DSG", "UX"]) {
+      for (const it of all(kind)) if (referrers(it.id, "VC").length === 0) warnings.push(`孤立: ${it.id} を確かめる画面確認の項目（VC）がありません`);
+    }
+    if (c.PHASES.indexOf(upTo) >= c.PHASES.indexOf("plan")) {
+      for (const d of all("DSG")) {
+        if (!d.refs.some((r) => kindOf(r) === "SPEC") && referrers(d.id, "SPEC").length === 0) warnings.push(`孤立: ${d.id} はどの SPEC にもつながっていません`);
+      }
+    }
   }
 
   // 出どころタグの引き継ぎ: 元の REQ より強いタグ（例: 元が [推定] なのに [確定]）は警告。
@@ -199,6 +223,15 @@ function renderTraceMd(featureId, phase, result) {
     const specs = all("SPEC").filter((it) => it.refs.includes(req.id)).map((it) => it.id);
     const tasks = all("T").filter((t) => t.refs.some((r) => acs.includes(r) || specs.includes(r))).map((t) => t.id);
     lines.push(`| ${req.id} | ${req.priority || "—"} | ${list(acs)} | ${list(specs)} | ${list(tasks)} |`);
+  }
+  const dsgs = all("DSG");
+  if (dsgs.length) {
+    lines.push("", "## 画面（design）", "", "| DSG | 対象SPEC | 確かめる VC |", "| --- | --- | --- |");
+    for (const d of dsgs) {
+      const sp = d.refs.filter((r) => kindOf(r) === "SPEC");
+      const vcs = all("VC").filter((v) => v.refs.includes(d.id)).map((v) => v.id);
+      lines.push(`| ${d.id} | ${list(sp)} | ${list(vcs)} |`);
+    }
   }
   lines.push("", "## 問題（承認を止めるもの）", "", ...(result.errors.length ? result.errors.map((e) => `- ${e}`) : ["なし"]));
   lines.push("", "## 警告（人が判断するもの）", "", ...(result.warnings.length ? result.warnings.map((w) => `- ${w}`) : ["なし"]));
