@@ -223,11 +223,36 @@ function checkFresh(root, f) {
 function approvalBlocker(root, id, f, phase) {
   const fresh = checkFresh(root, f);
   if (!fresh.ok) return `${phase === "review" ? "レビュー" : "受け入れ"}の「承認」は記録できません: ${fresh.reason}`;
+  if (phase === "acceptance") {
+    const checks = f.acceptance_checks || {};
+    const items = acceptanceItems(root, id);
+    const failed = items.filter((x) => checks[x.id] && checks[x.id].result === "fail");
+    if (failed.length) return `不合格の項目があるため「承認」は記録できません: ${failed.map((x) => x.id).join("・")}。直す（「差し戻し」）か、合格になるまで確かめ直してください（node review.js verify <ID> pass）。`;
+    const pending = items.filter((x) => !checks[x.id]);
+    if (pending.length) return `人が確認する項目に、まだ結果がありません: ${pending.map((x) => x.id).join("・")}。確かめたら node review.js verify <ID> pass|fail で記録してください。`;
+  }
   if (phase === "review") {
     const open = listFindings(root, id).filter((x) => x.severity === "blocker" && unresolved(x));
     if (open.length) return `未解決の blocker があるため「承認」は記録できません: ${open.map((x) => x.id).join("・")}。直して「解決済み」にするか、「差し戻し」を選んでください。`;
   }
   return null;
+}
+
+// 受け入れで人が確かめる項目（人が確認する AC と、design の画面確認の項目）。
+function acceptanceItems(root, featureId) {
+  return [
+    ...listAcs(root, featureId).filter((a) => a.manual).map((a) => ({ id: a.id, kind: "AC" })),
+    ...listVisualChecks(root, featureId).map((v) => ({ id: v.id, kind: "VC" })),
+  ];
+}
+
+// 人が確かめた結果を記録する（result: pass | fail）。acceptance.md を作り直して、チェックと結果を反映する。
+function recordVerify(root, featureId, f, itemId, result, note) {
+  if (!["pass", "fail"].includes(result)) throw new Error("結果は pass か fail です。");
+  if (!acceptanceItems(root, featureId).some((x) => x.id === itemId)) throw new Error(`${itemId} は、人が確認する AC でも画面確認の項目でもありません。`);
+  if (result === "fail" && !note) throw new Error("不合格には理由が必要です: --note \"何が違うか\"");
+  f.acceptance_checks = { ...(f.acceptance_checks || {}), [itemId]: { result, note: note || "", at: new Date().toISOString() } };
+  return writeAcceptance(root, featureId, f);
 }
 
 // 受け入れの証跡。specs/<機能ID>/acceptance.md を作る。
@@ -240,6 +265,13 @@ function writeAcceptance(root, featureId, f) {
   const manual = acs.filter((a) => a.manual);
   const open = listFindings(root, featureId).filter(unresolved);
   const visual = listVisualChecks(root, featureId);
+  const checks = f.acceptance_checks || {};
+  const mark = (id) => {
+    const r = checks[id];
+    if (!r) return ["[ ]", ""];
+    const day = (r.at || "").slice(0, 10);
+    return r.result === "pass" ? ["[x]", ` — ✓ 合格（${day}）${r.note ? " " + r.note : ""}`] : ["[ ]", ` — ✗ 不合格（${day}）: ${r.note}`];
+  };
   const lines = [
     "<!-- ai-dev が成果物とテストから自動で作るファイルです。編集しないでください。 -->",
     `# 受け入れ：${featureId}`,
@@ -255,12 +287,12 @@ function writeAcceptance(root, featureId, f) {
     "",
     "## 人が確認する AC",
     "",
-    ...(manual.length ? manual.map((a) => `- [ ] ${a.id}: ${a.text}（${a.reason}）`) : ["なし"]),
+    ...(manual.length ? manual.map((a) => { const [box, res] = mark(a.id); return `- ${box} ${a.id}: ${a.text}（${a.reason}）${res}`; }) : ["なし"]),
     "",
     "## 画面確認の項目（design）",
     "",
     ...(visual.length
-      ? visual.map((v) => `- [ ] ${v.id}: [${v.width}] ${v.then}（${v.method}、対象: ${v.target}）`)
+      ? visual.map((v) => { const [box, res] = mark(v.id); return `- ${box} ${v.id}: [${v.width}] ${v.then}（${v.method}、対象: ${v.target}）${res}`; })
       : ["なし（design の流れを使っていない、または項目がない）"]),
     "",
     "## 未解決の指摘",
@@ -272,4 +304,4 @@ function writeAcceptance(root, featureId, f) {
   return { dest, auto, manual, visual, bad: auto.filter((a) => a.tests.length === 0) };
 }
 
-module.exports = { approvalBlocker, AUTO, MANUAL, listAcs, listVisualChecks, listFindings, unresolved, runChecks, recordChecks, checkFresh, writeAcceptance, parseCoverage, headSha, dirtyFiles };
+module.exports = { acceptanceItems, recordVerify, approvalBlocker, AUTO, MANUAL, listAcs, listVisualChecks, listFindings, unresolved, runChecks, recordChecks, checkFresh, writeAcceptance, parseCoverage, headSha, dirtyFiles };

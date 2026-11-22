@@ -23,9 +23,9 @@
 | フック | PreToolUse | 承認質問の検証、編集・コマンドの拒否 |
 | フック | PostToolUse（AskUserQuestion） | 人の答えを state.json に記録。承認を書ける唯一の場所 |
 | フック | SessionStart | scripts の場所と作業中の機能を通知 |
-| スクリプト | `state.js` | new / start / show / trace / note / switch / rewind / amend / design start |
-| スクリプト | `tdd.js` | status / start / red [--waive] / green / refactor / back / add-fix |
-| スクリプト | `review.js check` | 機械チェック（テスト・lint・カバレッジ・ACとテストの対応・TDD記録・指摘） |
+| スクリプト | `state.js` | new [--fix-of 機能ID] / start / show / trace / note / switch / rewind / amend / design start |
+| スクリプト | `tdd.js` | status / start / red [--waive]（lint も確かめる）/ green / refactor / back（green・refactor から）/ add-fix |
+| スクリプト | `review.js` | `check`：機械チェック（テスト・lint・カバレッジ・ACとテストの対応・TDD記録・指摘）／`verify <ID> pass\|fail [--note]`：受け入れで人が確かめた項目の結果を記録 |
 | スクリプト | `setup.js` | detect / apply / sync-templates |
 | スクリプト | `profile.js` | 工程ごとの型（モデル・方針）を返す |
 | テンプレート | `templates/*.md` | 成果物の雛形。`EDIT` ブロックの外は LOCK（変更不可） |
@@ -68,8 +68,8 @@ flowchart TD
     A5 --> IM["implement: タスクごとに TDD（4.2）"]
     IM --> A6{{"承認（全タスク done のときだけ記録）"}}
     A6 --> RV["review: 別エージェント・コード編集禁止・review.js check"]
-    RV --> A7{{"承認（blocker 未解決なら不可）"}}
-    A7 --> AC["acceptance: 人が実際に触って確認"] --> A8{{承認}}
+    RV --> A7{{"承認（質問は出せる。blocker 未解決・機械チェックに問題があれば「承認」は記録されない）"}}
+    A7 --> AC["acceptance: 人が実際に触って確認し、review.js verify で項目ごとに記録"] --> A8{{"承認（未確認・不合格の項目があれば「承認」は記録されない）"}}
     A8 --> DONE([完了: マージと push は人])
     RV -. 差し戻し .-> RW
     AC -. 差し戻し .-> RW{"戻り先を人が選ぶ: implement / tasks / spec / requirements / design"}
@@ -193,3 +193,13 @@ PATH.md   state.json から自動生成
 - 図3: 説明文に `add-fix`（修正タスク）を追記。
 - ガードの表: 承認の質問の前提、レビュー・受け入れの承認条件、design のゲート、自動生成物の5行を追加。
 - 図2・図3 本体はコードと一致していたため変更なし。
+
+## 追記（2026-11-22：003-asset-list・004 の運用で見つかった改善の反映）
+
+- トレース：他の機能の ID（`NNN-` が違うもの）はリンク切れにならない。修正の機能が元の機能の AC・DSG を参照できる。
+- `tdd.js red`：lint も確かめる。「人が確認」の AC は、テストに ID がなくてもよい。`back` は green・refactor から使え、`back` の直後の red は、テストが最初から通っても受け付ける（red は最初の回で確認済みのため）。
+- 承認の質問：レビュー・受け入れは、問題があっても質問は出せる（「差し戻し」を選べるように）。「承認」だけは、機械チェックの問題・未解決の blocker・未確認や不合格の項目があるあいだ、`post-tool.js` が記録しない（`lib/review.js` の `approvalBlocker`）。
+- 答えの分類：「差戻」「差戻し」「差し戻す」「中断」などの表記ゆれも受け付ける。
+- 受け入れの結果記録：`review.js verify <ID> pass|fail [--note]`。`acceptance.md` に ✓／✗ が反映され、すべて合格になるまで「承認」は記録されない。
+- 受け入れ後の修正：`state.js new <slug> --fix-of <元の機能ID>`。要望書に修正元・背景・決定ログの下書きが入る。
+- 画面幅ごとの確認と確認用サーバーの立て方：`docs/acceptance-browser.md`。

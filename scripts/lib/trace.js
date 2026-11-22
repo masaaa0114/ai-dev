@@ -110,13 +110,14 @@ function analyze(docs, upTo, num) {
   for (const it of items.values()) {
     for (const r of it.refs) {
       if (items.has(r)) continue;
+      if (r.slice(0, 3) !== num) continue; // 他の機能の ID（例: 修正の機能が元の機能の DSG・AC を参照する）は、この機能のリンクではないので確かめない
       const msg = `リンク切れ: ${it.id} が参照している ${r} がありません`;
       const soft = DESIGN_KINDS.includes(it.kind) && ["REQ", "AC", "SPEC"].includes(kindOf(r)) && !afterSpec;
       (soft ? warnings : errors).push(msg);
     }
   }
   for (const rr of refRows) {
-    for (const r of rr.refs) if (!items.has(r)) errors.push(`リンク切れ: ${rr.where} が参照している ${r} がありません`);
+    for (const r of rr.refs) if (!items.has(r) && r.slice(0, 3) === num) errors.push(`リンク切れ: ${rr.where} が参照している ${r} がありません`);
   }
 
   const all = (kind) => [...items.values()].filter((it) => it.kind === kind);

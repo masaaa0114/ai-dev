@@ -191,3 +191,43 @@ test("state.js amend: 凍結後の補足を amendments.md に記録する（成�
   assert.equal(edit(root, "specs/001-login/amendments.md").denied, true);
   assert.match(h.node(root, "state.js", ["show"]).out, /凍結後の補足: 1件/);
 });
+
+test("red: 「人が確認」の AC は、テストに ID がなくてもよい（トレースのためにタスクの対象に載せても止まらない）", () => {
+  const root = projectInImplement();
+  const req = path.join(root, "specs/001-login/requirements.md");
+  fs.writeFileSync(req, fs.readFileSync(req, "utf8").replace("正常系 | | | | 自動テスト", "正常系 | | | | 人が確認"));
+  assert.equal(tdd(root, "start", "001-T-01").code, 0);
+  write(root, "tests/a.test.js", "// 001-AC-01-02 001-AC-01-03 001-SPEC-01\n"); // 001-AC-01-01（人が確認）は入れない
+  const r = tdd(root, "red");
+  assert.equal(r.code, 0, r.err + r.out);
+  // 自動テストの AC の ID が足りなければ、これまでどおり止まる
+  const root2 = projectInImplement();
+  tdd(root2, "start", "001-T-01");
+  write(root2, "tests/a.test.js", "// 001-AC-01-02 001-AC-01-03 001-SPEC-01\n");
+  assert.match(tdd(root2, "red").err, /001-AC-01-01/);
+});
+
+test("red: lint が通らないテストは red として記録しない（green で初めて分かって back、を避ける）", () => {
+  const root = projectInImplement();
+  const cfg = path.join(root, ".ai-dev", "config.json");
+  const set = (cmd) => fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, "utf8")), lint_command: cmd }));
+  tdd(root, "start", "001-T-01");
+  write(root, "tests/a.test.js", TEST_BODY);
+  set("node -e \"process.exit(1)\"");
+  const ng = tdd(root, "red");
+  assert.equal(ng.code, 1);
+  assert.match(ng.err, /lint が通りません/);
+  assert.equal(h.state(root).features["001-login"].tdd["001-T-01"].step, "red");
+  set("node -e \"process.exit(0)\"");
+  assert.equal(tdd(root, "red").code, 0);
+  assert.equal(h.state(root).features["001-login"].tdd["001-T-01"].step, "green");
+});
+
+test("答えの表記ゆれ（差戻・差戻し・中断）も、差し戻し・一時中断として受け付ける", () => {
+  const root = projectInImplement();
+  h.answer(root, "001", "implement", "差戻");
+  assert.equal(h.state(root).features["001-login"].phase, "tasks");
+  const root2 = projectInImplement();
+  h.answer(root2, "001", "implement", "中断");
+  assert.equal(h.state(root2).features["001-login"].status, "paused");
+});

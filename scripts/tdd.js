@@ -55,6 +55,27 @@ function snap(ctx, task) {
   return tdd.snapshot(ctx.root, task.testFiles);
 }
 
+// テスト名か本文に入れる ID。「人が確認」の AC は自動テストを書かないので、対象から外す（外した結果なくなったら SPEC、それもなければ確かめない）。
+function requiredIds(ctx, task) {
+  const manual = new Set(review.listAcs(ctx.root, ctx.state.current).filter((a) => a.manual).map((a) => a.id));
+  const acs = task.acs.filter((a) => !manual.has(a));
+  return acs.length ? acs : task.specs;
+}
+
+// red のコミットの前に lint を確かめる。テストの書式の誤りが green で初めて分かり、back が要る、という遠回りを避ける。
+function mustLintAtRed(ctx, entry) {
+  const lintCmd = ctx.config.lint_command;
+  if (!lintCmd) return;
+  console.log(`[ai-dev] lint: ${lintCmd}`);
+  const l = tdd.runCommand(ctx.root, lintCmd);
+  if (l.broken || l.code !== 0) {
+    record(entry, "red-rejected", { lint: l.code });
+    save(ctx);
+    fail(`lint が通りません。テスト（と、書き足したファイル）の整形・書き方を直してから、もう一度 node tdd.js red を実行してください（red は、lint が通ってから記録します）。
+${l.tail}`);
+  }
+}
+
 function mustTestCommand(ctx) {
   const cmd = ctx.config.test_command;
   if (!cmd) fail("config.json の test_command が空です。テストの実行コマンドを決めてから進めてください（人に聞く）。");
@@ -113,9 +134,9 @@ function cmdStart(ctx, id) {
   entry.step = "red";
   record(entry, "start");
   save(ctx);
-  const ids = task.acs.length ? task.acs : task.specs;
+  const ids = requiredIds(ctx, task);
   console.log(`[ai-dev] ${id} を始めました。red の段階です: 失敗するテストだけを書いてください（製品コードは書けません）。`);
-  console.log(`  やること: ${task.title}\n  対象: ${[...task.acs, ...task.specs].join("・") || "-"}\n  テストのファイル: ${task.testFiles.join("・") || "（tasks.md に指定なし）"}\n  テスト名か本文に ${ids.join("・")} を含めてください。`);
+  console.log(`  やること: ${task.title}\n  対象: ${[...task.acs, ...task.specs].join("・") || "-"}\n  テストのファイル: ${task.testFiles.join("・") || "（tasks.md に指定なし）"}\n  ${ids.length ? `テスト名か本文に ${ids.join("・")} を含めてください。` : "テストに含める ID はありません（対象は「人が確認」の AC だけです）。"}`);
 }
 
 function cmdRed(ctx, args) {
@@ -126,7 +147,7 @@ function cmdRed(ctx, args) {
   const tests = tdd.changed(entry.base.tests, now.tests).filter((p) => now.tests[p]);
   if (tests.length === 0) fail("テストが書かれていません。このタスクのテストを書いてから検証してください。");
   const body = tests.map((p) => fs.readFileSync(`${ctx.root}/${p}`, "utf8")).join("\n");
-  const ids = task.acs.length ? task.acs : task.specs;
+  const ids = requiredIds(ctx, task);
   const missing = ids.filter((x) => !body.includes(x));
   if (missing.length) fail(`書いたテストに、対象の ID が入っていません: ${missing.join("・")}\n（AC とテストの対応を確かめるため、テスト名か本文に ID を入れます）`);
 
@@ -136,6 +157,7 @@ function cmdRed(ctx, args) {
   const r = runTests(ctx, "red を検証（テストが失敗するはず）");
   if (r.code === 0 && waive) {
     // 既存の成果物を調べるだけのタスク。red は免除し、理由を記録に残す。
+    mustLintAtRed(ctx, entry);
     entry.tests = now.tests;
     entry.step = "green";
     record(entry, "red-waived", { exit: r.code, tests, reason: waive });
@@ -146,6 +168,7 @@ function cmdRed(ctx, args) {
   // back のあと（green で製品コードがあるため）直したテストは最初から通ってよい。red は最初の回で確認済み。
   const afterBack = [...entry.history].reverse().find((h) => ["start", "red", "red-waived", "back"].includes(h.event));
   if (r.code === 0 && afterBack && afterBack.event === "back") {
+    mustLintAtRed(ctx, entry);
     entry.tests = now.tests;
     entry.step = "green";
     record(entry, "red-after-back", { exit: r.code, tests });
@@ -160,6 +183,7 @@ function cmdRed(ctx, args) {
     save(ctx);
     fail(`書いたテストが、最初から通ってしまいました。\n  何が起きたか: TDD では、まず「まだ実現していないこと」を確かめるテストを書き、失敗するのを見てから作ります（red）。このテストは今のコードで通るので、何も確かめられていません。\n  どうするか: (1) まだ無い振る舞いを確かめるテストに直す。(2) 既存の成果物を調べるだけのタスクなら、node tdd.js red --waive "理由" で免除する（理由は記録に残ります）。\n${r.tail}`);
   }
+  mustLintAtRed(ctx, entry);
   entry.tests = now.tests;
   entry.step = "green";
   record(entry, "red", { exit: r.code, tests });
