@@ -96,7 +96,7 @@ tr:last-child td { border-bottom: 0; }
 <main>
   <header>
     <h1>ai-dev フロー図</h1>
-    <p>要望書から受け入れまでを、人の承認を挟みながら1工程ずつ進める流れです。承認・差し戻し・ループがどこにあるかを、3つの図で示します。</p>
+    <p>要望書から受け入れまでを、人の承認を挟みながら1工程ずつ進める流れです。承認・差し戻し・ループがどこにあるかを、4つの図で示します。</p>
     <div class="legend" aria-label="凡例">
       <span><i class="sw human"></i>人が書く・判断する</span>
       <span><i class="sw agent"></i>サブエージェント（AI）</span>
@@ -118,9 +118,17 @@ tr:last-child td { border-bottom: 0; }
   </defs>
 
   <!-- start -->
-  <rect class="n-script" x="20" y="22" width="300" height="36" rx="18"/>
-  <text class="s c" x="170" y="45">準備（初回のみ）→ 機能と機能ブランチを作る</text>
+  <rect class="n-script" x="20" y="22" width="190" height="36" rx="18"/>
+  <text class="s c" x="115" y="45">準備（初回）→ 機能とブランチ</text>
   <line class="e" x1="72" y1="58" x2="72" y2="108" marker-end="url(#a-fg)"/>
+
+  <!-- design (optional, screens only) -->
+  <rect class="n-agent" x="230" y="14" width="220" height="50" rx="6" style="stroke-dasharray:6 4"/>
+  <text class="t c" x="340" y="34">design（任意）</text><text class="s c" x="340" y="52">画面がある機能のみ・探索型</text>
+  <path class="e dash" d="M244 110 V66" marker-end="url(#a-fg)"/>
+  <path class="e-ok" d="M340 64 V108" marker-end="url(#a-ok)"/>
+  <text class="lh" x="252" y="92">画面あり</text>
+  <text class="lo" x="348" y="92">design 承認</text>
 
   <!-- phases -->
   <rect class="n-human" x="20" y="110" width="104" height="50" rx="6"/>
@@ -168,7 +176,7 @@ tr:last-child td { border-bottom: 0; }
 
   <!-- acceptance -> implement -->
   <path class="e-back" d="M1010 110 V84 H742 V108" marker-end="url(#a-bk)"/>
-  <text class="lb c" x="876" y="76">差し戻し：受け入れ → 実装へ</text>
+  <text class="lb c" x="876" y="76">差し戻し：まず実装へ → 続けて戻り先を人が選ぶ</text>
 
   <!-- review -> chosen target -->
   <path class="e-back dash" d="M876 160 V244 H206"/>
@@ -178,7 +186,7 @@ tr:last-child td { border-bottom: 0; }
     <path d="M340 244 V162" marker-end="url(#a-bk)"/>
     <path d="M206 244 V162" marker-end="url(#a-bk)"/>
   </g>
-  <text class="lb c" x="541" y="264">レビューからの差し戻しは、戻り先（implement／tasks／spec／requirements）を人が選ぶ</text>
+  <text class="lb c" x="541" y="264">レビュー・受け入れからの差し戻しは、戻り先（implement／tasks／spec／requirements／design）を人が選ぶ</text>
 
   <!-- done -->
   <line class="e-ok" x1="1010" y1="160" x2="1010" y2="190" marker-end="url(#a-ok)"/>
@@ -186,7 +194,7 @@ tr:last-child td { border-bottom: 0; }
   <text class="t c" x="1001" y="212">機能完了</text><text class="s c" x="1001" y="228">マージ・push は人</text>
 </svg>
       </div></div>
-      <figcaption>各工程の終わりに人の承認が1回あります。承認すると右へ、差し戻しを選ぶと左へ戻ります（承認が取り消され、成果物の凍結が解けます）。レビューだけは戻り先が4通りあり、受け入れは必ず実装に戻ります。</figcaption>
+      <figcaption>各工程の終わりに人の承認が1回あります。承認すると右へ、差し戻しを選ぶと左へ戻ります（承認が取り消され、成果物の凍結が解けます）。レビューと受け入れからの差し戻しは、続けて戻り先を人が選びます（implement／tasks／spec／requirements／design）。design は画面のある機能だけの任意の流れで、requirements の承認後・spec の前に行い、承認されるまで spec 以降の承認は止まります。design を戻り先に選ぶと、ほかの承認は取り消さずに design だけ再オープンされます。</figcaption>
     </figure>
   </section>
 
@@ -375,7 +383,94 @@ tr:last-child td { border-bottom: 0; }
   <text class="s" x="56" y="482">「差し戻し」「一時中断」は選べる。「承認」だけは記録されない。</text>
 </svg>
       </div></div>
-      <figcaption>各段階の合否は、AI の自己申告ではなくスクリプトがテストを実際に動かして決めます。点線は例外の道です。テストの書き方が悪かったときは green から red に戻れます。新しい振る舞いがなく最初から通る検査タスクは、理由を記録して red を免除できます。</figcaption>
+      <figcaption>各段階の合否は、AI の自己申告ではなくスクリプトがテストを実際に動かして決めます。点線は例外の道です。テストの書き方が悪かったときは green から red に戻れます。新しい振る舞いがなく最初から通る検査タスクは、理由を記録して red を免除できます。レビュー・受け入れから implement に戻ったときは、指摘ごとに <code>tdd.js add-fix</code> で修正タスク（<code>NNN-F-xx</code>）を足し、同じ red → green → refactor で直します。</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>画面設計：design の流れ</h2>
+    <figure>
+      <div class="scroll"><div class="w2">
+<svg viewBox="0 0 820 530" role="img" aria-label="design start のあと、ブリーフで人に質問し、2〜3案のモックを出して人が選ぶ。直す場合は refine で見せ直し、決まったら finalize して design の承認の質問に進む。承認で凍結、差し戻しは案出しに戻る、一時中断は中断メモを残す。">
+  <defs>
+    <marker id="d-fg" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-fg" d="M0,0 L9,4.5 L0,9 z"/></marker>
+    <marker id="d-ok" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-ok" d="M0,0 L9,4.5 L0,9 z"/></marker>
+    <marker id="d-bk" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-back" d="M0,0 L9,4.5 L0,9 z"/></marker>
+    <marker id="d-hu" viewBox="0 0 9 9" refX="8" refY="4.5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-human" d="M0,0 L9,4.5 L0,9 z"/></marker>
+  </defs>
+
+  <rect class="n-script" x="40" y="10" width="200" height="44" rx="6"/>
+  <text class="m c" x="140" y="29">state.js design start</text>
+  <text class="s c" x="140" y="45">requirements 承認後・spec の前</text>
+  <line class="e" x1="140" y1="54" x2="140" y2="88" marker-end="url(#d-fg)"/>
+
+  <rect class="n-note" x="520" y="10" width="280" height="58" rx="6"/>
+  <text class="s" x="534" y="30">承認されるまで spec の承認の質問と</text>
+  <text class="s" x="534" y="46">state.js start が止まる。人の判断は</text>
+  <text class="s" x="534" y="62">design.md の決定ログに記録する。</text>
+
+  <!-- brief -->
+  <rect class="n-agent" x="40" y="90" width="200" height="50" rx="6"/>
+  <text class="t c" x="140" y="111">brief</text><text class="s c" x="140" y="128">目的・端末・好みを整理</text>
+  <path class="e dash" d="M240 108 H278" marker-end="url(#d-hu)"/>
+  <rect class="n-human" x="280" y="90" width="200" height="50" rx="6"/>
+  <text class="t c" x="380" y="111">人に質問する</text><text class="s c" x="380" y="128">答えを渡して呼び直す（最大3回）</text>
+  <path class="e dash" d="M280 124 H242" marker-end="url(#d-fg)"/>
+  <line class="e" x1="140" y1="140" x2="140" y2="178" marker-end="url(#d-fg)"/>
+
+  <!-- explore -->
+  <rect class="n-agent" x="40" y="180" width="200" height="50" rx="6"/>
+  <text class="t c" x="140" y="201">explore</text><text class="s c" x="140" y="218">2〜3案のモック A／B／C</text>
+  <line class="e" x1="240" y1="205" x2="278" y2="205" marker-end="url(#d-hu)"/>
+  <rect class="n-human" x="280" y="180" width="200" height="50" rx="6"/>
+  <text class="t c" x="380" y="201">人がモックを見る</text><text class="s c" x="380" y="218">Chrome 連携、なければブラウザ</text>
+  <line class="e" x1="380" y1="230" x2="380" y2="258" marker-end="url(#d-fg)"/>
+
+  <!-- decision -->
+  <polygon class="n-human" points="270,288 380,258 490,288 380,318"/>
+  <text class="c" x="380" y="292">これでよい？</text>
+
+  <!-- refine -->
+  <line class="e-human" x1="490" y1="288" x2="538" y2="288" marker-end="url(#d-hu)"/>
+  <text class="lh c" x="514" y="280">直す</text>
+  <rect class="n-agent" x="540" y="260" width="200" height="56" rx="6"/>
+  <text class="t c" x="640" y="282">refine</text><text class="s c" x="640" y="300">選ばれた案を直す（最大5往復）</text>
+  <path class="e-human" d="M640 260 V205 H482" marker-end="url(#d-hu)"/>
+  <text class="lh" x="652" y="238">見せ直す</text>
+
+  <!-- finalize -->
+  <line class="e-ok" x1="380" y1="318" x2="380" y2="348" marker-end="url(#d-ok)"/>
+  <text class="lo" x="388" y="338">はい</text>
+  <rect class="n-agent" x="280" y="350" width="200" height="50" rx="6"/>
+  <text class="t c" x="380" y="371">finalize</text><text class="s c" x="380" y="388">mock.html と design.md §3〜7</text>
+  <line class="e" x1="480" y1="375" x2="548" y2="375" marker-end="url(#d-fg)"/>
+  <rect class="n-human" x="550" y="350" width="250" height="50" rx="6"/>
+  <text class="t c" x="675" y="371">承認の質問（design）</text><text class="s c" x="675" y="388">trace の問題 0件のときだけ出せる</text>
+
+  <!-- outcomes -->
+  <path class="e" d="M675 400 V420 M470 420 H745"/>
+  <g class="e">
+    <path d="M470 420 V438" marker-end="url(#d-ok)"/>
+    <path d="M615 420 V438" marker-end="url(#d-bk)"/>
+    <path d="M745 420 V438" marker-end="url(#d-fg)"/>
+  </g>
+  <rect class="n-ok" x="400" y="440" width="140" height="60" rx="6"/>
+  <text class="t c" x="470" y="460" style="fill:var(--ok)">承認</text>
+  <text class="s c" x="470" y="478">design.md とモックを凍結</text>
+  <text class="s c" x="470" y="492">→ spec へ</text>
+  <rect class="n-back" x="555" y="440" width="120" height="60" rx="6"/>
+  <text class="t c" x="615" y="460" style="fill:var(--back)">差し戻し</text>
+  <text class="s c" x="615" y="478">理由と没案を記録</text>
+  <text class="s c" x="615" y="492">→ 案出しへ</text>
+  <rect class="n-script" x="690" y="440" width="110" height="60" rx="6"/>
+  <text class="t c" x="745" y="460">一時中断</text>
+  <text class="s c" x="745" y="478">決定ログにメモ</text>
+  <text class="s c" x="745" y="492">design start で再開</text>
+  <path class="e-back dash" d="M615 500 V518 H14 V205 H38" marker-end="url(#d-bk)"/>
+  <text class="lb" x="300" y="512">案出し（explore）からやり直す</text>
+</svg>
+      </div></div>
+      <figcaption>モックづくりは <code>ai-dev:design</code> に任せ、進行役 <code>/ai-dev:design</code> が人との質問と承認を中継します。「書く → 承認」の1回きりではなく、案を出す・見る・直すの往復が中心です。画面のない機能は、各章を「該当なし（理由）」にして承認に進めます。</figcaption>
     </figure>
   </section>
 
@@ -388,7 +483,11 @@ tr:last-child td { border-bottom: 0; }
           <tr><td>承認は人だけ</td><td>承認の記録を書けるのはフックだけです。質問に答えが先に入っていたり、サブエージェントが質問したりすると拒否されます。</td></tr>
           <tr><td>凍結</td><td>承認した成果物は書き換えられません。差し戻しで凍結が解けます。後で気づいた差分は <code>state.js amend</code> で補足に残します。</td></tr>
           <tr><td>TDD の段階</td><td>red の間はテストだけ、green と refactor の間は製品コードだけ書けます。レビューと受け入れの間はコードもテストも直せません。</td></tr>
+          <tr><td>承認の質問の前提</td><td>工程と状態が合っていること、成果物の LOCK 範囲（<code>EDIT</code> の外）が変わっていないこと、トレース（REQ→AC・SPEC→T）にエラーがないこと。満たさないと質問自体が止まります。</td></tr>
           <tr><td>実装の承認</td><td>全タスクが完了するまで「承認」は記録されません。</td></tr>
+          <tr><td>レビュー・受け入れの承認</td><td><code>review.js check</code>（テスト・lint・カバレッジ・AC とテストの対応・TDD の記録）が今のコードで通っていて、未解決の blocker がないときだけ質問できます。</td></tr>
+          <tr><td>design のゲート</td><td>design の流れを始めた機能は、design が承認されるまで spec 以降の承認の質問と <code>state.js start</code> が止まります。承認後は design.md とモックも凍結されます。</td></tr>
+          <tr><td>自動生成の成果物</td><td><code>trace.md</code>・<code>acceptance.md</code>・<code>review-checks.md</code>・<code>amendments.md</code>・<code>PATH.md</code> は手で編集できません。</td></tr>
           <tr><td>状態とテンプレート</td><td><code>state.json</code> とテンプレートの原本は直接編集できません。</td></tr>
           <tr><td>push</td><td>AI の push は止められます。マージと push は人が行います。</td></tr>
         </tbody>

@@ -1,0 +1,195 @@
+# ai-dev プラグイン仕様まとめ（v0.1.0）
+
+作成日: 2026-11-12 ／ 根拠: `C:\dev\ai-dev` のコード（スキル・エージェント・フック・scripts・テンプレート）
+図の見た目版は `docs/flow.html`（4つの図）。
+
+## 1. 概要
+要望書から受け入れまでの工程を、人の承認を挟みながら案内する Claude Code プラグイン。
+
+- 進行役（スキル）とサブエージェントを分ける。進行役は人との質問・承認の中継だけを行い、成果物はサブエージェントが作る。
+- 承認の記録・成果物の凍結・push 禁止・TDD の段階強制は、フックとスクリプトが担う。
+- テストの失敗・成功はスクリプトが実際に動かして判定する（AI の自己申告は信用しない）。
+
+## 2. 構成要素
+
+| 区分 | 場所 | 役割 |
+| --- | --- | --- |
+| スキル | `/ai-dev:dev` | 入口。準備・工程の進行・承認の中継・再開 |
+| スキル | `/ai-dev:design` | UI のある機能の画面設計（案出し→直すの往復） |
+| サブエージェント | `requirements` / `spec` / `plan` / `tasks` | 各成果物の md を書く |
+| サブエージェント | `implement` | 1タスクを TDD で実装 |
+| サブエージェント | `review` | 実装を書いていない別の目で指摘を書く（コードは直せない） |
+| サブエージェント | `design` | モック作成（brief / explore / refine / finalize） |
+| フック | PreToolUse | 承認質問の検証、編集・コマンドの拒否 |
+| フック | PostToolUse（AskUserQuestion） | 人の答えを state.json に記録。承認を書ける唯一の場所 |
+| フック | SessionStart | scripts の場所と作業中の機能を通知 |
+| スクリプト | `state.js` | new / start / show / trace / note / switch / rewind / amend / design start |
+| スクリプト | `tdd.js` | status / start / red [--waive] / green / refactor / back / add-fix |
+| スクリプト | `review.js check` | 機械チェック（テスト・lint・カバレッジ・ACとテストの対応・TDD記録・指摘） |
+| スクリプト | `setup.js` | detect / apply / sync-templates |
+| スクリプト | `profile.js` | 工程ごとの型（モデル・方針）を返す |
+| テンプレート | `templates/*.md` | 成果物の雛形。`EDIT` ブロックの外は LOCK（変更不可） |
+| 別物 | `audit-kit/` | 作成済みアプリの検査キット（本プラグインとは独立、Node のみ） |
+
+## 3. 工程と成果物
+
+| # | 工程 | 成果物 | 担当 | 型（既定モデル） |
+| --- | --- | --- | --- | --- |
+| 1 | request | request.md | 人（AI は写すだけ） | － |
+| 2 | requirements | requirements.md（REQ・AC） | requirements | 安定型（sonnet） |
+| ★ | design（任意・画面あり） | design.md + design/mock.html | design | 探索型（opus） |
+| 3 | spec | spec.md（SPEC） | spec | 安定型 |
+| 4 | plan | plan.md | plan | 探索型 |
+| 5 | tasks | tasks.md（T） | tasks | 安定型 |
+| 6 | implement | テストとコード | implement | 安定型 |
+| 7 | review | review.md・review-checks.md | review | 安定型 |
+| 8 | acceptance | acceptance.md（人が確認） | 人 | － |
+
+- 型は `.ai-dev/config.json` の `profiles` / `phase_profiles` で変更できる。
+- ID: `NNN-REQ-n`、`NNN-AC-n-m`、`NNN-SPEC-n`、`NNN-T-n`、`NNN-DSG/UX/VC-n`。
+- トレース（REQ → AC・SPEC → T）: 漏れ・リンク切れ・ID の重複・タスクの循環は**エラー**（承認の質問が止まる）。孤立とタグ（確定/推定/要確認）の引き継ぎは**警告**。
+
+## 4. 全体フロー
+
+```mermaid
+flowchart TD
+    S0([/ai-dev:dev]) --> CFG{".ai-dev/config.json がある?"}
+    CFG -- いいえ --> SET["setup.js detect → 案を人に提示 → apply → コミット"]
+    SET --> NEW
+    CFG -- はい --> SHOW["state.js show（中断中なら 続きから/最初から）"]
+    SHOW --> NEW["state.js new slug: 機能ID採番・feature ブランチ作成"]
+    NEW --> REQ["request: 人が要望書を書く"] --> A1{{承認}}
+    A1 --> RQ["requirements (sonnet/安定型)"] --> A2{{承認}}
+    A2 --> UI{"画面あり & design を使う?"}
+    UI -- はい --> DES["design の流れ（4.3）"] --> SP
+    UI -- いいえ --> SP["spec"]
+    SP --> A3{{承認}} --> PL["plan (opus/探索型)"] --> A4{{承認}}
+    A4 --> TK["tasks"] --> A5{{承認}}
+    A5 --> IM["implement: タスクごとに TDD（4.2）"]
+    IM --> A6{{"承認（全タスク done のときだけ記録）"}}
+    A6 --> RV["review: 別エージェント・コード編集禁止・review.js check"]
+    RV --> A7{{"承認（blocker 未解決なら不可）"}}
+    A7 --> AC["acceptance: 人が実際に触って確認"] --> A8{{承認}}
+    A8 --> DONE([完了: マージと push は人])
+    RV -. 差し戻し .-> RW
+    AC -. 差し戻し .-> RW{"戻り先を人が選ぶ: implement / tasks / spec / requirements / design"}
+    RW -- implement --> FIX["tdd.js add-fix で修正タスク追加 → TDD で直す"] --> IM
+    RW -- tasks/spec/requirements --> BACK["その工程以降の承認を取り消し、凍結を解いてやり直し"]
+    RW -- design --> DRE["design だけ再オープン（他の承認は取り消さない）"] --> DES
+```
+
+### 4.1 承認ゲート（各「承認」の中身）
+
+```mermaid
+sequenceDiagram
+    participant D as 進行役(/dev)
+    participant H1 as PreToolUse フック
+    participant U as 人
+    participant H2 as PostToolUse フック
+    participant ST as state.json
+    D->>D: state.js trace
+    D->>H1: AskUserQuestion "[approve:001:spec] …"（answers なし）
+    H1->>H1: answers 事前記入・サブエージェントからは拒否。工程/状態・LOCK・トレース・design 未承認を検証
+    H1->>U: 質問を表示
+    U->>H2: 承認 / 修正 / 差し戻し / 一時中断
+    H2->>ST: 承認=approved に追加・次工程・凍結・trace.md 更新
+    H2->>ST: 差し戻し=1つ前へ・以降の承認を取消
+    H2->>ST: 一時中断=status paused
+    H2-->>D: [ai-dev] 結果を通知
+    D->>D: 承認ならコミット approve(NNN): 工程
+```
+
+### 4.2 implement の TDD ループ（タスクごと）
+
+```mermaid
+flowchart LR
+    ST["tdd.js status: 依存が終わったタスク"] --> S["tdd.js start T"]
+    S --> R["red: テストだけ編集可"]
+    R --> RV{"tdd.js red: テストが失敗した?"}
+    RV -- いいえ --> R
+    RV -- "はい / --waive 理由" --> G["green: 製品コードだけ編集可"]
+    G --> GV{"tdd.js green: 通った? テスト未変更?"}
+    GV -- いいえ --> G
+    GV -. テストが悪い .-> BK["tdd.js back --reason"] --> R
+    GV -- はい --> RF["refactor: テスト編集不可"]
+    RF --> RFV{"tdd.js refactor: テストと lint が通る?"}
+    RFV -- いいえ --> RF
+    RFV -- はい --> DN["タスク完了（各段階をコミット）"] --> ST
+```
+
+### 4.3 design の流れ（往復型）
+
+```mermaid
+flowchart TD
+    DS["state.js design start（requirements 承認後・spec の前だけ）"] --> B["brief: 目的・端末・好みを質問（最大3回）"]
+    B --> E["explore: 2〜3案のモック A/B/C"]
+    E --> SEE["人がモックを見る（Chrome 連携 or ブラウザ）"]
+    SEE --> PICK{"これでよい?"}
+    PICK -- 直す --> RF["refine（最大5往復）"] --> SEE
+    PICK -- はい --> FN["finalize: mock.html と design.md §3〜7"]
+    FN --> AP{{"design 承認"}}
+    AP -- 差し戻し --> E
+    AP -- 一時中断 --> PZ["決定ログにメモ → design start で再開"]
+    AP -- 承認 --> FZ["凍結。承認されるまで spec 以降の承認は止まる"]
+```
+
+## 5. ガードレール（フック・スクリプトが強制）
+
+| 対象 | ルール |
+| --- | --- |
+| 承認 | 記録できるのは PostToolUse フックだけ。answers の事前記入・サブエージェントからの質問は拒否 |
+| 承認の前提 | 工程・状態の一致、LOCK 範囲、トレースのエラーなし。review は新鮮な機械チェック通過・blocker 解決済み |
+| 凍結 | 承認済みの成果物は編集不可。直すには人の「差し戻し」が必要 |
+| LOCK | `EDIT` ブロック外（見出し・章立て・説明）は変更不可。Edit/Write の変更後内容を事前に検証 |
+| 自動生成物 | trace.md / acceptance.md / review-checks.md / amendments.md / PATH.md は手編集不可 |
+| 状態 | state.json の直接編集・Bash での操作は拒否。state.js の変更系命令は進行役のみ |
+| TDD | タスク未開始はコード不可。red はテストのみ、green・refactor は製品コードのみ |
+| review / acceptance | コードとテストは編集不可 |
+| テンプレート原本 | `.ai-dev/templates` は変更不可 |
+| push | AI の `git push` は禁止（`git -C x push` なども検出）。setup.js が deny ルールも設定 |
+| design ゲート | design 未承認の間は spec の承認質問と `state.js start` が止まる |
+
+## 6. 承認の4つの答え
+
+| 選択 | 動き |
+| --- | --- |
+| 承認 | 次工程へ。成果物を凍結し trace.md を更新。`approve(NNN): 工程` でコミット |
+| 修正 | 状態は変えず、何を直すか聞いてから再度承認を求める |
+| 差し戻し | 1つ前の工程へ戻り、以降の承認を取り消す。review・acceptance からは戻り先を追加で質問 |
+| 一時中断 | status=paused。`state.js note` で中断メモ（done/next/open）を残す |
+
+人の判断は成果物の決定ログ（`EDIT:decision-log`）に「日付・決定・理由と没案・決定者」で記録する。機能をまたぐ決定は `docs/decisions.md`。
+
+## 7. review・acceptance
+- 機械チェック（`review.js check`）: テスト・lint・カバレッジ（既定 `coverage_min=80`）・ACとテストの対応・TDD記録・未解決指摘 → `review-checks.md`。
+- 指摘の重大度: blocker / major / minor。原因: コード / タスク / 仕様 / 要件 / デザイン（AI の推奨。戻り先は人が決める）。
+- acceptance: 自動テストで確認した AC の表と、人が触って確認する AC・画面確認項目（VC）を `acceptance.md` に出し、人が1つずつ確認する。
+
+## 8. 補助機能
+- `amend`: 承認済みの上流（ACなど）への後からの差分を、成果物を書き換えず `amendments.md` に記録。review と acceptance が読む。
+- `red --waive`: 新しい振る舞いがなく最初から通るタスクだけ、理由付きで red を免除。
+- `add-fix`: レビュー指摘ごとに修正タスク `NNN-F-xx` を追加。
+- `sync-templates`: プラグインの新しいテンプレートを準備済みプロジェクトに配る。
+
+## 9. config.json の主な設定
+`test_command` / `lint_command` / `coverage_command` / `coverage_min`（80）/ `branch_rules`（`feature/{NNN}-{slug}`、`task/{NNN}-T-{xx}`）/ `profiles` / `phase_profiles`。`setup.js detect` が package.json や pyproject.toml から案を自動検出する。
+
+## 10. プロジェクト側に生成されるファイル
+```
+.ai-dev/{config.json, state.json, templates/}   state.json は gitignore
+specs/constitution.md
+specs/<NNN-slug>/{request, requirements, spec, plan, tasks, review}.md
+specs/<NNN-slug>/{design.md, design/mock*.html}          画面ありのとき
+specs/<NNN-slug>/{trace, review-checks, acceptance, amendments}.md   自動生成
+PATH.md   state.json から自動生成
+```
+
+## 11. audit-kit（別物）
+完成済みアプリを段階ごとに検査する独立ツール。`node audit-kit/install.js <アプリ>` で導入し、`/audit` で進める。段階は intake → requirements → mechanical → bugs → final で、各段階で直してから閉じる。`met`/`ok` には根拠（file:行）が必須、`finding fix` はコミット後のみ記録できる。
+
+## 12. docs/flow.html の更新内容（2026-11-12）
+- 図1: 任意の design ノードを追加。受け入れ・レビューからの差し戻しは「まず実装へ→戻り先を人が選ぶ」に修正し、戻り先に design を追加。
+- 図4（新規）: design の流れ。
+- 図3: 説明文に `add-fix`（修正タスク）を追記。
+- ガードの表: 承認の質問の前提、レビュー・受け入れの承認条件、design のゲート、自動生成物の5行を追加。
+- 図2・図3 本体はコードと一致していたため変更なし。
