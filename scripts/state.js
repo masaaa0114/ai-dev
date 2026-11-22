@@ -2,7 +2,8 @@
 // /dev が状態を更新するための専用スクリプト。承認を書く命令はない（承認はフックだけが記録する）。
 //
 //   node state.js show                 今の状態と、成果物のチェック結果を表示する
-//   node state.js new <slug>           機能を作る（番号を振り、機能ブランチを作り、要望書のテンプレートをコピーする）
+//   node state.js new <slug> [--fix-of <機能ID>]   機能を作る（番号を振り、機能ブランチを作り、要望書のテンプレートをコピーする）。
+//                                      --fix-of: 受け入れ済みの機能の不具合を直す機能。要望書に修正元・背景・決定ログの下書きが入る
 //   node state.js start                今の工程を始める（テンプレートをコピーして「作業中」にする）
 //   node state.js note --done X --next Y [--open Q]...   中断メモを残す
 //   node state.js switch <機能ID>      作業する機能を切り替える
@@ -50,9 +51,28 @@ function copyTemplate(root, featureId, phase) {
   return dest;
 }
 
-function cmdNew(root, slug) {
+// 受け入れ済みの機能で見つかった不具合を直す機能の、要望書の下書き。背景・補足・決定ログだけを書く（「やりたいこと」は人が書く欄）。
+function seedFixRequest(text, parent) {
+  const today = new Date().toISOString().slice(0, 10);
+  const num = parent.slice(0, 3);
+  const put = (tag, body) => {
+    const re = new RegExp(String.raw`(<!-- EDIT:${tag} -->)(\r?\n)(<!-- /EDIT:${tag} -->)`);
+    return text.replace(re, (m, open, eol, close) => `${open}${eol}${body.split("\n").join(eol)}${eol}${close}`);
+  };
+  text = put("background", `機能 ${parent} は受け入れまで完了していて、実装に戻せない。その受け入れ（または使い始めてから）で見つかった不具合を、この機能で直す。見つかった内容・原因・再現の手順は、ここに書く。`);
+  text = put(
+    "notes",
+    `- 修正元：${parent}。その design.md・requirements.md は参照してよい。\n- 他の機能の ID（例：${num}-DSG-03）は、トレースがリンクを確かめない。本文には、そのまま書いても、「${num} の design.md の DSG-03」のように書いてもよい。\n- 直したあとの確認は、元の機能の受け入れ項目（人が確認する AC・画面確認）のうち、関係するものをやり直す。`,
+  );
+  const row = `| ${today} | 機能 ${parent} の不具合を、新しい機能として直す | 受け入れ済みで実装に戻せないため（state.js new --fix-of ${parent}） | 進行役 |`;
+  const re = new RegExp(String.raw`(\| --- \| --- \| --- \| --- \|)(\r?\n)(<!-- /EDIT:decision-log -->)`);
+  return text.replace(re, (m, head, eol, close) => `${head}${eol}${row}${eol}${close}`);
+}
+
+function cmdNew(root, slug, fixOf) {
   if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) fail("slug は英小文字・数字・ハイフンで指定してください（例: login）。");
   const state = c.loadState(root);
+  if (fixOf && !state.features[fixOf]) fail(`--fix-of の機能 ${fixOf} がありません（node state.js show で ID を確かめてください）。`);
   const used = new Set(Object.keys(state.features).map(c.featureNumber));
   const specs = c.paths(root).specs;
   if (fs.existsSync(specs)) for (const d of fs.readdirSync(specs)) if (/^\d{3}-/.test(d)) used.add(d.slice(0, 3));
@@ -62,6 +82,10 @@ function cmdNew(root, slug) {
   state.features[id] = { phase: "request", status: "in_progress", approved: [], resume_note: null, history: [] };
   state.current = id;
   const dest = copyTemplate(root, id, "request");
+  if (fixOf) {
+    state.features[id].fix_of = fixOf;
+    fs.writeFileSync(dest, seedFixRequest(fs.readFileSync(dest, "utf8"), fixOf));
+  }
   c.saveState(root, state);
 
   const config = c.loadConfig(root);
@@ -91,6 +115,7 @@ function cmdStart(root) {
     // 受け入れの証跡（acceptance.md）を、レビューの機械チェックの結果から作る。
     const fresh = review.checkFresh(root, f);
     if (!fresh.ok) fail(`受け入れを始められません: ${fresh.reason}`);
+    f.acceptance_checks = {}; // 受け入れをやり直すときは、前回の確認結果を引き継がない
     const a = review.writeAcceptance(root, state.current, f);
     extra = `自動テストで確かめる AC ${a.auto.length}件・人が確認する AC ${a.manual.length}件・画面確認の項目 ${a.visual.length}件。${c.relFromRoot(root, a.dest)} を作りました。`;
   }
@@ -253,7 +278,10 @@ function cmdShow(root) {
 const [cmd, ...args] = process.argv.slice(2);
 const root = requireRoot();
 if (cmd === "show") cmdShow(root);
-else if (cmd === "new") cmdNew(root, args[0]);
+else if (cmd === "new") {
+  const fi = args.indexOf("--fix-of");
+  cmdNew(root, args[0], fi >= 0 ? args[fi + 1] : null);
+}
 else if (cmd === "start") cmdStart(root);
 else if (cmd === "note") cmdNote(root, args);
 else if (cmd === "switch") cmdSwitch(root, args[0]);

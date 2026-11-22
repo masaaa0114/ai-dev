@@ -140,3 +140,11 @@ test("design: VC のない DSG・UX は警告（孤立）、plan 以降で SPEC 
   assert.ok(r.warnings.some((w) => w.includes("001-DSG-01 はどの SPEC にもつながっていません")));
   assert.ok(!r.warnings.some((w) => w.includes("001-DSG-02 はどの SPEC")));
 });
+
+test("他の機能の ID を参照しても、リンク切れにならない（修正の機能が元の機能の AC を参照できる）。この機能の ID の取り違えは止まる", () => {
+  const other = [["001-AC-01-01", "001-REQ-01", "正常系", "", "", "003-DSG-03 の 2 列に従う", "[確定]"]];
+  const ok = analyze(docs({ reqs: REQS, acs: other }), "requirements", "001");
+  assert.deepEqual(ok.errors, [], ok.errors.join("\n"));
+  const bad = [["001-AC-01-01", "001-REQ-01", "正常系", "", "", "001-DSG-03 に従う", "[確定]"]];
+  assert.ok(analyze(docs({ reqs: REQS, acs: bad }), "requirements", "001").errors.some((e) => /リンク切れ.*001-DSG-03/.test(e)));
+});

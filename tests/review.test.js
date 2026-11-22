@@ -48,7 +48,9 @@ function setFinding(root, row) {
 
 test("review: 機械チェックを通ると、承認を求められ、承認すると受け入れに進む", () => {
   const root = projectInReview();
-  assert.equal(h.ask(root, "001", "review").denied, true, "チェック前は求められない");
+  assert.equal(h.ask(root, "001", "review").denied, false, "質問は出せる（人が「差し戻し」を選べるように）");
+  assert.match(h.answer(root, "001", "review", "承認").context, /記録できません/, "チェック前の「承認」は記録しない");
+  assert.equal(h.state(root).features["001-login"].phase, "review");
   const r = rv(root, "check");
   assert.equal(r.code, 0, r.out + r.err);
   assert.ok(fs.existsSync(path.join(root, "specs/001-login/review-checks.md")));
@@ -65,7 +67,8 @@ test("review: AC を確かめるテストがないと止まる。「人が確認
   const ng = rv(root, "check");
   assert.equal(ng.code, 1);
   assert.match(ng.out, /001-AC-01-04 を確かめるテストがありません/);
-  assert.equal(h.ask(root, "001", "review").denied, true);
+  h.answer(root, "001", "review", "承認");
+  assert.equal(h.state(root).features["001-login"].phase, "review", "問題があるあいだは「承認」を記録しない");
   // review.md で「人が確認」に切り替える
   const f = path.join(root, REVIEW);
   fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(/(<!-- EDIT:manual -->\n[^\n]*\n[^\n]*\n)/, "$1| 001-AC-01-04 | 見た目の確認 |\n"));
@@ -89,9 +92,10 @@ test("review: 機械チェックのあとにコードが変わると、承認を
   assert.equal(rv(root, "check").code, 0);
   write(root, "src/extra.txt", "あとから足した");
   commitAll(root, "after check");
-  const ng = h.ask(root, "001", "review");
-  assert.equal(ng.denied, true);
-  assert.match(ng.reason, /コードが変わっています/);
+  assert.equal(h.ask(root, "001", "review").denied, false, "質問は出せる");
+  const ng = h.answer(root, "001", "review", "承認");
+  assert.match(ng.context, /コードが変わっています/);
+  assert.equal(h.state(root).features["001-login"].phase, "review", "「承認」は記録しない");
 });
 
 test("review の間はコードもテストも直せない。自動で作るファイルも直接書けない", () => {
@@ -136,6 +140,18 @@ test("acceptance: 自動テストの AC と人が確認する AC に分かれ、
   assert.match(doc, /\| 001-AC-01-02 \|.*\| tests\/a\.test\.js \| ✓ 通る \|/);
   assert.match(doc, /- \[ \] 001-AC-01-01/);
   assert.equal(h.ask(root, "001", "acceptance").denied, false);
+  // 人が確認する項目に結果がないあいだは、「承認」を記録しない
+  assert.match(h.answer(root, "001", "acceptance", "承認").context, /まだ結果がありません: 001-AC-01-01/);
+  assert.equal(h.state(root).features["001-login"].status, "in_progress");
+  // 不合格があると記録しない。合格にすると記録できる
+  const ng = rv(root, "verify", "001-AC-01-01", "fail");
+  assert.equal(ng.code, 1, "不合格には理由が要る");
+  assert.equal(rv(root, "verify", "001-AC-01-01", "fail", "--note", "表示が違う").code, 0);
+  assert.match(h.read(root, "specs/001-login/acceptance.md"), /- \[ \] 001-AC-01-01.*✗ 不合格.*表示が違う/);
+  assert.match(h.answer(root, "001", "acceptance", "承認").context, /不合格の項目があるため/);
+  assert.equal(rv(root, "verify", "001-AC-01-01", "pass").code, 0);
+  assert.match(h.read(root, "specs/001-login/acceptance.md"), /- \[x\] 001-AC-01-01.*✓ 合格/);
+  assert.equal(rv(root, "verify", "001-AC-01-02", "pass").code, 1, "自動テストの AC は対象外");
   h.answer(root, "001", "acceptance", "承認");
   const f = h.state(root).features["001-login"];
   assert.equal(f.status, "done");

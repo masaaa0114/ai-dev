@@ -149,11 +149,12 @@ function applyRewind(state, num, answer) {
   return `[ai-dev] ${id} の戻り先を ${c.PHASE_LABELS[target]} として記録しました。${next}`;
 }
 
+// 人の答え（選択肢のラベル、または Other に打った文字）を分類する。打ち間違い・表記ゆれ（「差戻」「差戻し」「差し戻す」「中断」など）も受け付ける。
 function classify(answer) {
-  const a = answer.trim();
+  const a = answer.trim().replace(/\s+/g, "");
   if (a.startsWith("承認")) return "approve";
-  if (a.startsWith("差し戻し")) return "reject";
-  if (a.startsWith("一時中断")) return "pause";
+  if (/^(差し?戻し?|差し?戻す|戻す|却下|reject)/i.test(a)) return "reject";
+  if (/^(一時中断|中断|ちゅうだん)/.test(a)) return "pause";
   if (a.startsWith("修正")) return "revise";
   return "other";
 }

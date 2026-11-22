@@ -253,3 +253,16 @@ test("サブエージェントは状態を変える state.js の命令を使え�
   assert.equal(bash('node "/x/scripts/state.js" trace'), false);
   assert.equal(bash("node /x/scripts/state.js show"), false);
 });
+
+test("state.js new --fix-of: 受け入れ済みの機能の不具合を直す機能を作り、要望書に修正元を書く", () => {
+  const root = newFeature();
+  const r = h.node(root, "state.js", ["new", "fix-it", "--fix-of", "001-login"]);
+  assert.equal(r.code, 0, r.err);
+  const req = h.read(root, "specs/002-fix-it/request.md");
+  assert.match(req, /修正元：001-login/);
+  assert.match(req, /機能 001-login の不具合を、新しい機能として直す/);
+  assert.equal(h.state(root).features["002-fix-it"].fix_of, "001-login");
+  const ng = h.node(root, "state.js", ["new", "fix-two", "--fix-of", "999-none"]);
+  assert.equal(ng.code, 1);
+  assert.match(ng.err, /999-none がありません/);
+});
