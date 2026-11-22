@@ -219,6 +219,17 @@ function checkFresh(root, f) {
   return { ok: true };
 }
 
+// レビュー・受け入れの「承認」を記録してよいか。問題があっても質問は出せる（人が「差し戻し」を選べるように）が、「承認」だけは記録しない。
+function approvalBlocker(root, id, f, phase) {
+  const fresh = checkFresh(root, f);
+  if (!fresh.ok) return `${phase === "review" ? "レビュー" : "受け入れ"}の「承認」は記録できません: ${fresh.reason}`;
+  if (phase === "review") {
+    const open = listFindings(root, id).filter((x) => x.severity === "blocker" && unresolved(x));
+    if (open.length) return `未解決の blocker があるため「承認」は記録できません: ${open.map((x) => x.id).join("・")}。直して「解決済み」にするか、「差し戻し」を選んでください。`;
+  }
+  return null;
+}
+
 // 受け入れの証跡。specs/<機能ID>/acceptance.md を作る。
 function writeAcceptance(root, featureId, f) {
   const snap = tdd.snapshot(root, []);
@@ -261,4 +272,4 @@ function writeAcceptance(root, featureId, f) {
   return { dest, auto, manual, visual, bad: auto.filter((a) => a.tests.length === 0) };
 }
 
-module.exports = { AUTO, MANUAL, listAcs, listVisualChecks, listFindings, unresolved, runChecks, recordChecks, checkFresh, writeAcceptance, parseCoverage, headSha, dirtyFiles };
+module.exports = { approvalBlocker, AUTO, MANUAL, listAcs, listVisualChecks, listFindings, unresolved, runChecks, recordChecks, checkFresh, writeAcceptance, parseCoverage, headSha, dirtyFiles };

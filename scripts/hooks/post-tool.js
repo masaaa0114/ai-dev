@@ -53,6 +53,10 @@ function apply(root, state, num, phase, answer) {
       return `[ai-dev] ${id} の実装は、まだ終わっていないタスク（${left.join("・") || "記録なし"}）があるため、「承認」は記録していません。続けて進めるか、人に「差し戻し」「一時中断」を選んでもらってください。`;
     }
   }
+  if (decision === "approve" && (phase === "review" || phase === "acceptance")) {
+    const why = require("../lib/review").approvalBlocker(root, id, f, phase);
+    if (why) return `[ai-dev] ${id}: ${why}`;
+  }
   if (decision === "approve") {
     if (!f.approved.includes(phase)) f.approved.push(phase);
     const next = c.nextPhase(phase);

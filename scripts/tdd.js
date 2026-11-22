@@ -7,7 +7,7 @@
 //   node tdd.js red [--waive 理由]   red を検証する: テストが書かれ、実際に失敗していること → green へ（--waive: 既存の成果物を調べるだけで、最初から通ってよいタスク）
 //   node tdd.js green                green を検証する: テストが通ること（テストは書き換えていないこと）→ refactor へ
 //   node tdd.js refactor             refactor を検証する: テスト（と lint）が通ること → タスク完了
-//   node tdd.js back --reason 理由   green から red に戻る（テストの書き方が悪かったとき）
+//   node tdd.js back --reason 理由   green・refactor から red に戻る（テストの書き方が悪かったとき）
 //   node tdd.js add-fix --title X --ac <AC ID> [--spec <SPEC ID>] [--finding <指摘ID>] [--test <テストのファイル>]
 //                                    レビューの指摘を直す修正タスク（<番号>-F-xx）を足す。直し方も red → green → refactor
 //
@@ -40,8 +40,9 @@ function activeOrFail(ctx, wantStep) {
   const id = tdd.activeTask(ctx.f);
   if (!id) fail("着手中のタスクがありません。node tdd.js start <タスクID> で始めてください。");
   const entry = ctx.f.tdd[id];
-  if (entry.step !== wantStep) {
-    fail(`${id} は今 ${tdd.STEP_LABELS[entry.step]} の段階です。「${wantStep}」の検証はできません（順番は red → green → refactor です）。`);
+  const wants = Array.isArray(wantStep) ? wantStep : [wantStep];
+  if (!wants.includes(entry.step)) {
+    fail(`${id} は今 ${tdd.STEP_LABELS[entry.step]} の段階です。「${wants.join("・")}」の検証はできません（順番は red → green → refactor です）。`);
   }
   return { id, entry, task: ctx.tasks.find((t) => t.id === id) };
 }
@@ -142,6 +143,18 @@ function cmdRed(ctx, args) {
     save(ctx);
     return console.log(`${r.tail}\n[ai-dev] red を免除しました（理由: ${waive}）。${msg}\n[ai-dev] 新しい振る舞いがないので、そのまま node tdd.js green → refactor で進めてください。`);
   }
+  // back のあと（green で製品コードがあるため）直したテストは最初から通ってよい。red は最初の回で確認済み。
+  const afterBack = [...entry.history].reverse().find((h) => ["start", "red", "red-waived", "back"].includes(h.event));
+  if (r.code === 0 && afterBack && afterBack.event === "back") {
+    entry.tests = now.tests;
+    entry.step = "green";
+    record(entry, "red-after-back", { exit: r.code, tests });
+    const msg = commit(ctx, `red(${id}): ${task.title}（back 後のテスト修正）`);
+    save(ctx);
+    return console.log(`${r.tail}
+[ai-dev] back のあとのテスト修正を確認しました（red は最初の回で確認済み）。${msg}
+[ai-dev] green の段階です: node tdd.js green で検証してください。`);
+  }
   if (r.code === 0) {
     record(entry, "red-rejected", { exit: r.code });
     save(ctx);
@@ -171,6 +184,17 @@ function cmdGreen(ctx) {
     record(entry, "green-rejected", { exit: r.code });
     save(ctx);
     fail(`テストがまだ通りません（終了コード ${r.code}）。コードを直してもう一度検証してください。\n${r.tail}`);
+  }
+  const lintCmd = ctx.config.lint_command;
+  if (lintCmd) {
+    console.log(`[ai-dev] lint: ${lintCmd}`);
+    const l = tdd.runCommand(ctx.root, lintCmd);
+    if (l.broken || l.code !== 0) {
+      record(entry, "green-rejected", { lint: l.code });
+      save(ctx);
+      fail(`lint が通りません。コードを直してください。テスト側（整形など）が原因なら、node tdd.js back --reason "…" で red に戻って直せます。
+${l.tail}`);
+    }
   }
   entry.step = "refactor";
   record(entry, "green", { exit: r.code });
@@ -210,7 +234,7 @@ function cmdBack(ctx, args) {
   const i = args.indexOf("--reason");
   const reason = i >= 0 ? (args[i + 1] || "").trim() : "";
   if (!reason) fail('理由が必要です: node tdd.js back --reason "なぜテストを直すのか"');
-  const { id, entry, task } = activeOrFail(ctx, "green");
+  const { id, entry, task } = activeOrFail(ctx, ["green", "refactor"]);
   entry.base = snap(ctx, task);
   delete entry.tests;
   entry.step = "red";

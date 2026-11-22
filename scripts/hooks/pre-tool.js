@@ -75,14 +75,9 @@ function checkApprovalQuestion(root, input, ti) {
       deny(`トレースに問題が ${t.errors.length}件あります。直してから承認を求めてください（state.js trace で確かめられます）。\n- ${t.errors.join("\n- ")}`);
     }
     if (phase === "review") {
-      const fresh = review.checkFresh(root, f);
-      if (!fresh.ok) deny(`レビューの承認は求められません: ${fresh.reason}`);
-      const open = review.listFindings(root, id).filter((x) => x.severity === "blocker" && review.unresolved(x));
-      if (open.length) deny(`未解決の blocker があります: ${open.map((x) => x.id).join("・")}。直して「解決済み」にするか、人が「差し戻し」を選んでください。`);
+      // 機械チェックの問題や未解決の blocker があっても質問は出せる（「差し戻し」を選べるように）。「承認」だけは post-tool.js が記録しない。
     }
     if (phase === "acceptance") {
-      const fresh = review.checkFresh(root, f);
-      if (!fresh.ok) deny(`受け入れの承認は求められません: ${fresh.reason}`);
       if (!fs.existsSync(path.join(root, "specs", id, "acceptance.md"))) deny("acceptance.md がありません。state.js start で受け入れの工程を始め直してください。");
     }
     // 実装: すべてのタスクが red → green → refactor を終えていなければ、承認を求められない。
