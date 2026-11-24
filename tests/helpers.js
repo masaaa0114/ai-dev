@@ -69,7 +69,7 @@ function ask(root, num, phase, extra = {}) {
 }
 
 // 「tests/X.test.js に対応する src/X.txt があればテストが通る」という偽のテストコマンドで、TDD の段階を確かめる。
-function projectInImplement() {
+function projectInImplement(extraRow = "") {
   const root = makeProject();
   fs.mkdirSync(path.join(root, ".ai-dev"), { recursive: true });
   fs.writeFileSync(path.join(root, ".ai-dev", "fake-test.js"), "const fs=require('fs');const t=fs.existsSync('tests')?fs.readdirSync('tests'):[];process.exit(t.every((f)=>fs.existsSync('src/'+f.split('.')[0]+'.txt'))?0:1)\n");
@@ -86,7 +86,7 @@ function projectInImplement() {
         file,
         fs.readFileSync(file, "utf8").replace(
           "| 001-T-01 | | | | | なし |",
-          "| 001-T-01 | 表示する | 001-AC-01-01<br>001-AC-01-02<br>001-AC-01-03 | 001-SPEC-01 | tests/a.test.js | なし |\n| 001-T-02 | 後で | | | tests/b.test.js | 001-T-01 |",
+          "| 001-T-01 | 表示する | 001-AC-01-01<br>001-AC-01-02<br>001-AC-01-03 | 001-SPEC-01 | tests/a.test.js | なし |\n| 001-T-02 | 後で | | | tests/b.test.js | 001-T-01 |" + extraRow,
         ),
       );
     }

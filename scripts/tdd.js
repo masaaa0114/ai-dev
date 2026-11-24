@@ -143,12 +143,20 @@ function cmdRed(ctx, args) {
   const { id, entry, task } = activeOrFail(ctx, "red");
   const now = snap(ctx, task);
   const src = tdd.changed(entry.base.src, now.src);
-  if (src.length) fail(`red の間は製品コードを変えられません。次のファイルを元に戻してください（テストのためのヘルパーは tests/ などに置きます）:\n- ${src.join("\n- ")}`);
+  const lastEv = [...entry.history].reverse().find((h) => ["start", "red", "red-waived", "back"].includes(h.event));
+  const backHint = lastEv && lastEv.event === "back" ? "\n（back のあとは、back の時点の製品コードが基準です。製品コードは元に戻さず、テストだけを直してください。戻したり退避したりすると、検証がずれます）" : "";
+  if (src.length) fail(`red の間は製品コードを変えられません。次のファイルを元に戻してください（テストのためのヘルパーは tests/ などに置きます）:\n- ${src.join("\n- ")}${backHint}`);
   const tests = tdd.changed(entry.base.tests, now.tests).filter((p) => now.tests[p]);
-  if (tests.length === 0) fail("テストが書かれていません。このタスクのテストを書いてから検証してください。");
+  const wi0 = args.indexOf("--waive");
+  const waive0 = wi0 >= 0 ? (args[wi0 + 1] || "").trim() : "";
+  // 文書の記録だけのタスク（テストのファイルも、確かめる AC・SPEC もない）は、テストなしで red を免除できる（理由は記録とコミットに残る）。
+  const docOnly = task.testFiles.length === 0 && requiredIds(ctx, task).length === 0;
+  if (tests.length === 0 && !(docOnly && waive0)) {
+    fail(`テストが書かれていません。このタスクのテストを書いてから検証してください。${docOnly ? '\n（このタスクは文書の記録だけで、テストのファイルも対象の AC・SPEC もありません。テストなしで進めるなら node tdd.js red --waive "理由" で免除できます）' : ""}`);
+  }
   const body = tests.map((p) => fs.readFileSync(`${ctx.root}/${p}`, "utf8")).join("\n");
   const ids = requiredIds(ctx, task);
-  const missing = ids.filter((x) => !body.includes(x));
+  const missing = ids.filter((x) => !c.mentionsId(body, x));
   if (missing.length) fail(`書いたテストに、対象の ID が入っていません: ${missing.join("・")}\n（AC とテストの対応を確かめるため、テスト名か本文に ID を入れます）`);
 
   const wi = args.indexOf("--waive");
@@ -264,7 +272,7 @@ function cmdBack(ctx, args) {
   entry.step = "red";
   record(entry, "back", { reason });
   save(ctx);
-  console.log(`[ai-dev] ${id} を red に戻しました（理由: ${reason}）。テストを直し、失敗することを確かめてください。`);
+  console.log(`[ai-dev] ${id} を red に戻しました（理由: ${reason}）。テストだけを直して node tdd.js red を実行してください（製品コードは戻さない・退避しない。直したテストは最初から通ってかまいません。red は最初の回で確認済みとして扱います）。`);
 }
 
 function cmdAddFix(ctx, args) {
@@ -277,6 +285,7 @@ function cmdAddFix(ctx, args) {
     else fail(`知らないオプションです: ${args[i]}`);
   }
   if (!opt.title) fail("--title（直すこと）が必要です。");
+  if (/Program Files[\\/]Git/i.test(opt.title)) fail('--title に、Git Bash がパスと勘違いして変換した文字（"C:/Program Files/Git/…"）が入っています。先頭が / の語（例 /assets）を含むときは、MSYS_NO_PATHCONV=1 を付けて実行するか、PowerShell で実行してください。');
   if (opt.ac.length === 0 && opt.spec.length === 0) fail("--ac か --spec（どの AC・SPEC に関わる修正か）が必要です。");
   const known = new Set(review.listAcs(ctx.root, ctx.state.current).map((a) => a.id));
   const bad = opt.ac.filter((a) => !known.has(a));

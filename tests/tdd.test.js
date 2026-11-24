@@ -231,3 +231,47 @@ test("答えの表記ゆれ（差戻・差戻し・中断）も、差し戻し�
   h.answer(root2, "001", "implement", "中断");
   assert.equal(h.state(root2).features["001-login"].status, "paused");
 });
+
+test("red --waive: 文書の記録だけのタスク（テストのファイルも AC・SPEC もない）は、テストなしで免除できる", () => {
+  const root = projectInImplement("\n| 001-T-03 | 文書だけ | | | | なし |");
+  assert.equal(tdd(root, "start", "001-T-03").code, 0);
+  const ng = tdd(root, "red");
+  assert.match(ng.err, /テストが書かれていません/);
+  assert.match(ng.err, /文書の記録だけ/);
+  const r = tdd(root, "red", "--waive", "文書の記録だけで、失敗するテストを書けない");
+  assert.equal(r.code, 0, r.err + r.out);
+  const e = h.state(root).features["001-login"].tdd["001-T-03"];
+  assert.equal(e.step, "green");
+  assert.equal(e.history.pop().event, "red-waived");
+});
+
+test("red --waive: テストのあるタスクは、テストなしでは免除できない", () => {
+  const root = projectInImplement();
+  tdd(root, "start", "001-T-01");
+  const r = tdd(root, "red", "--waive", "理由");
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /テストが書かれていません/);
+  assert.doesNotMatch(r.err, /文書の記録だけ/);
+});
+
+test("red: ID はアンダースコア区切り（test_001_AC_01_01）でも対応づく", () => {
+  const root = projectInImplement();
+  tdd(root, "start", "001-T-01");
+  write(root, "tests/a.test.js", "// test_001_AC_01_01 test_001_ac_01_02 test_001_AC_01_03 001_SPEC_01\n");
+  const r = tdd(root, "red");
+  assert.equal(r.code, 0, r.err + r.out);
+  assert.match(r.out, /red を確認/);
+});
+
+test("add-fix: Git Bash のパス変換で化けたタイトルは止める", () => {
+  const root = projectInImplement();
+  tdd(root, "start", "001-T-01");
+  write(root, "tests/a.test.js", TEST_BODY);
+  tdd(root, "red");
+  write(root, "src/a.txt", "ok");
+  tdd(root, "green");
+  tdd(root, "refactor");
+  const r = tdd(root, "add-fix", "--title", "C:/Program Files/Git/assets の注記", "--ac", "001-AC-01-01");
+  assert.notEqual(r.code, 0);
+  assert.match(r.err, /MSYS_NO_PATHCONV/);
+});

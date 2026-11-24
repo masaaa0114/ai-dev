@@ -150,7 +150,14 @@ function statusLabel(s) {
   return { not_started: "未着手", in_progress: "作業中", paused: "一時中断" }[s] || s;
 }
 
+// テスト名・本文に ID が入っているか。ハイフン形式（005-AC-09-01）のほか、アンダースコア・空白区切り（test_005_AC_09_01）も同じ ID として数える。
+function mentionsId(text, id) {
+  const parts = String(id).split(/[-_]/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`(?<![A-Za-z0-9])${parts.join("[-_ ]")}(?![0-9])`, "i").test(String(text));
+}
+
 module.exports = {
+  mentionsId,
   PHASES,
   PHASE_FILES,
   PHASE_LABELS,
