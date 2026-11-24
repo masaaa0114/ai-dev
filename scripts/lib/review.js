@@ -120,7 +120,8 @@ function runChecks(root, featureId, f, config) {
   const entries = Object.entries(f.tdd || {});
   if (entries.length === 0) errors.push("TDD の記録がありません。");
   for (const [id, e] of entries) {
-    const events = (e.history || []).map((h) => h.event).filter((x) => ["red", "green", "refactor"].includes(x));
+    // red を免除した（red-waived。理由は記録済み）タスクも、red を終えたものとして数える。
+    const events = (e.history || []).map((h) => (h.event === "red-waived" ? "red" : h.event)).filter((x) => ["red", "green", "refactor"].includes(x));
     const ok = e.step === "done" && events.includes("red") && events.indexOf("red") < events.lastIndexOf("green") && events.includes("refactor");
     if (!ok) errors.push(`${id} が red → green → refactor を終えていません（今: ${tdd.STEP_LABELS[e.step]}）`);
   }
