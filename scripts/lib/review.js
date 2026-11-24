@@ -156,7 +156,7 @@ function runChecks(root, featureId, f, config) {
   // 5. AC とテストの対応。
   const snap = tdd.snapshot(root, []);
   const testText = Object.keys(snap.tests).map((p) => ({ p, t: fs.readFileSync(path.join(root, p), "utf8") }));
-  const acs = listAcs(root, featureId).map((ac) => ({ ...ac, tests: testText.filter((x) => x.t.includes(ac.id)).map((x) => x.p) }));
+  const acs = listAcs(root, featureId).map((ac) => ({ ...ac, tests: testText.filter((x) => c.mentionsId(x.t, ac.id)).map((x) => x.p) }));
   for (const ac of acs) if (!ac.manual && ac.tests.length === 0) errors.push(`${ac.id} を確かめるテストがありません（テスト名か本文に AC の ID が入っているテスト）`);
 
   // 6. 指摘。
@@ -260,7 +260,7 @@ function recordVerify(root, featureId, f, itemId, result, note) {
 function writeAcceptance(root, featureId, f) {
   const snap = tdd.snapshot(root, []);
   const testText = Object.keys(snap.tests).map((p) => ({ p, t: fs.readFileSync(path.join(root, p), "utf8") }));
-  const acs = listAcs(root, featureId).map((ac) => ({ ...ac, tests: testText.filter((x) => x.t.includes(ac.id)).map((x) => x.p) }));
+  const acs = listAcs(root, featureId).map((ac) => ({ ...ac, tests: testText.filter((x) => c.mentionsId(x.t, ac.id)).map((x) => x.p) }));
   const rc = f.review_check || {};
   const auto = acs.filter((a) => !a.manual);
   const manual = acs.filter((a) => a.manual);
