@@ -21,7 +21,6 @@ const IGNORED = [/^\.ai-dev\//, /^specs\//, /^docs\//, /^\.claude\//, /^\.git\//
 const TEST_PATTERNS = [
   /(^|\/)(tests?|__tests__)\//i,
   /(^|\/)test_[^/]+$/i,
-  /(^|\/)conftest\.py$/i,
   /[._-]tests?\.[a-z0-9]+$/i,
   /[._-]spec\.[a-z0-9]+$/i,
   /_test\.[a-z0-9]+$/i,
@@ -38,6 +37,8 @@ function isIgnored(rel) {
 // tasks.md の「テストのファイル」に書かれたものも、テストとして扱う。
 function isTestFile(rel, extra = []) {
   const r = normRel(rel);
+  // conftest.py は共有の補助（fixture）で、tests/ の下にあってもテスト本体ではない。green・refactor で足せるようにする。
+  if (/(^|\/)conftest\.py$/i.test(r)) return extra.map(normRel).includes(r);
   return TEST_PATTERNS.some((re) => re.test(r)) || extra.map(normRel).includes(r);
 }
 
