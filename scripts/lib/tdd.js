@@ -106,7 +106,8 @@ function snapshot(root, extraTests) {
     try {
       const st = fs.statSync(abs);
       if (!st.isFile()) continue;
-      hash = crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex");
+      // 行末（CRLF/LF）の違いだけでは別物にしない（整形ツールの行末そろえで基準がずれ、red で詰まるのを避ける）
+      hash = crypto.createHash("sha256").update(fs.readFileSync(abs, "utf8").replace(/\r\n/g, "\n")).digest("hex");
     } catch {
       continue; // 消されたファイル
     }
