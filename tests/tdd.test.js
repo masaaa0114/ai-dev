@@ -298,3 +298,17 @@ test("add-fix: Git Bash のパス変換で化けたタイトルは止める", ()
   assert.notEqual(r.code, 0);
   assert.match(r.err, /MSYS_NO_PATHCONV/);
 });
+
+test("add-fix: --test のファイル名は、文字の s で分割されない（スペース・カンマ・読点で区切る）", () => {
+  const root = projectInImplement();
+  tdd(root, "start", "001-T-01");
+  write(root, "tests/a.test.js", TEST_BODY);
+  tdd(root, "red");
+  write(root, "src/a.txt", "ok");
+  tdd(root, "green");
+  tdd(root, "refactor");
+  const r = tdd(root, "add-fix", "--title", "x", "--ac", "001-AC-01-01", "--test", "tests/test_startup.py, tests/b.test.js");
+  assert.equal(r.code, 0, r.err);
+  const f = h.state(root).features["001-login"].tdd["001-F-01"].fix;
+  assert.deepEqual(f.testFiles, ["tests/test_startup.py", "tests/b.test.js"]);
+});

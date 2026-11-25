@@ -300,7 +300,7 @@ function cmdAddFix(ctx, args) {
     const k = (args[i] || "").replace(/^--/, "");
     const v = args[i + 1] || "";
     if (k === "title" || k === "finding") opt[k] = v;
-    else if (["ac", "spec", "test"].includes(k)) opt[k].push(...v.split(/[,、s]+/).filter(Boolean));
+    else if (["ac", "spec", "test"].includes(k)) opt[k].push(...v.split(/[,、\s]+/).filter(Boolean));
     else fail(`知らないオプションです: ${args[i]}`);
   }
   if (!opt.title) fail("--title（直すこと）が必要です。");
