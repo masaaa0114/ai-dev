@@ -183,10 +183,12 @@ test("push は止める（書き方を変えても）", () => {
   assert.equal(bash("Bash", "git commit -m 'push の準備'"), false);
 });
 
-test("ai-dev を使っていないプロジェクトでは何もしない", () => {
+test("ai-dev を使っていないプロジェクトでも、共通の柵は効く（工程の柵は効かない）", () => {
   const root = h.makeProject({ setup: false });
   const r = h.hook(root, "pre-tool.js", { tool_name: "Bash", tool_input: { command: "git push" } });
-  assert.equal(r.denied, false);
+  assert.equal(r.denied, true);
+  const w = h.hook(root, "pre-tool.js", { tool_name: "Write", tool_input: { file_path: path.join(root, "src/app.py"), content: "x" } });
+  assert.equal(w.denied, false);
 });
 
 // 要望書から tasks まで、承認しながら進める（テンプレートのままでも、つながりはそろっている）。

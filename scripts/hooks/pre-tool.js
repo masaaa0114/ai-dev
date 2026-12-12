@@ -1,5 +1,7 @@
 // PreToolUse: ツールを使う前に止めるガードレール。
-// .ai-dev/ がないプロジェクトでは何もしない。
+// 1) どのプロジェクトでも必ず効く柵（lib/fences.js）。.ai-dev/ がなくても動く。
+// 2) .ai-dev/ があるプロジェクトだけの柵（承認・LOCK・TDD）。
+// 柵の中でエラーが起きたり、入力が読めなかったりしたら、通さずに止める（fail-closed）。
 const fs = require("fs");
 const path = require("path");
 const c = require("../lib/common");
@@ -8,6 +10,7 @@ const trace = require("../lib/trace");
 const tdd = require("../lib/tdd");
 const review = require("../lib/review");
 const { readInput, deny, logError } = require("../lib/hookio");
+const fences = require("../lib/fences");
 
 const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
 const REWIND_MARK = /\[rewind:(\d{3})\]/;
@@ -15,17 +18,30 @@ const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
 async function main() {
   const input = await readInput();
-  const root = c.findProjectRoot(input.cwd);
-  if (!root) return;
+  if (!input || typeof input !== "object" || typeof input.tool_name !== "string") {
+    deny("柵が、操作の中身を読めませんでした。安全のため止めました。");
+  }
+  let root = null;
   try {
+    root = c.findProjectRoot(input.cwd);
+    const projectDir = root || path.resolve(process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
+    const reason = fences.check(input, projectDir);
+    if (reason) deny(reason);
+    if (!root) return;
     const tool = input.tool_name;
     const ti = input.tool_input || {};
     if (tool === "AskUserQuestion") return checkApprovalQuestion(root, input, ti);
     if (tool === "Bash" || tool === "PowerShell") return checkCommand(ti.command || "", input);
     if (EDIT_TOOLS.includes(tool)) return checkEdit(root, tool, ti);
   } catch (err) {
-    logError(root, err);
+    failClosed(root, err);
   }
+}
+
+// 柵の中でエラーが起きたら、記録して止める。
+function failClosed(root, err) {
+  logError(root, err);
+  deny(`柵の中でエラーが起きたので、安全のため止めました（${err && err.message ? err.message : err}）。柵を直す必要があるときは、人に知らせてください。`);
 }
 
 // 承認の質問: 答えが先に埋まっていたら偽造とみなす。質問してよい状態かも確かめる。
@@ -103,15 +119,10 @@ function checkDesignApproval(root, id, f) {
   }
 }
 
-// AI の push を止める。git -C x push や sh -c "git push" のような書き方も拾う。
-// git の後のオプション（-C 道 / -c 設定 / --xxx）を飛ばして、サブコマンドが push かを見る。
-const GIT_PUSH = /\bgit(\.exe)?\s+((-C|-c)\s+("[^"]*"|'[^']*'|\S+)\s+|--[\w-]+(=\S+)?\s+)*push\b/;
-
 // サブエージェントが使ってよい state.js の命令は、見るだけのもの（show・trace）。
 const STATE_WRITE = /state\.js["']?\s+(new|start|note|switch|rewind|amend|design)\b/;
 
 function checkCommand(cmd, input) {
-  if (GIT_PUSH.test(cmd)) deny("push は人だけが行います（AI の push は禁止）。");
   if (/\.ai-dev[\\/]+state\.json/i.test(cmd)) {
     deny("state.json を直接さわらないでください。scripts/state.js を使ってください（承認はフックだけが記録します）。");
   }
@@ -222,4 +233,6 @@ function lockResult(root, featureId, file, doc) {
   return checkLock(rendered, doc);
 }
 
-main();
+process.on("uncaughtException", (err) => failClosed(null, err));
+process.on("unhandledRejection", (err) => failClosed(null, err));
+main().catch((err) => failClosed(null, err));

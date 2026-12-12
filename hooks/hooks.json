@@ -2,9 +2,9 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "AskUserQuestion|Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit",
+        "matcher": "AskUserQuestion|Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/pre-tool.js\"" }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/hooks/pre-tool.js\"", "timeout": 30, "onFailure": "block" }
         ]
       }
     ],
