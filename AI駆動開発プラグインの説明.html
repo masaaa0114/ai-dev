@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI駆動開発プラグインの説明</title>
+<meta name="claude:search" content="AI駆動開発プラグインの説明資料。人・AI・機械の役割分担、開発全体の流れ、ハーネス（柵や自動の確認）の特徴、製造時間がどこで短くなるかを、図と表で説明する。スマホで読める縦長のページ。">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Shippori+Mincho:wght@600&display=swap">
+<style>
+/* VOICE work: 落ち着いた報告書
+   IDEA 人・AI・機械の3つの列を、1本の仕事の線が行き来する路線図
+   PICTURE その路線図を最初の画面に大きく
+   COLOUR 白、墨、群青1色、うすい灰青
+   TYPE Shippori Mincho + Noto Sans JP
+   LAYOUT 題と結論 → 路線図。スマホは縦1列 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0e18);--ink:light-dark(#14110f,#eceaf2);--sub:light-dark(#55525c,#aeacbb);--blue:light-dark(#1d2bd8,#97a1ff);--on:light-dark(#ffffff,#0d0e18);--soft:light-dark(#eef0fb,#1a1c30);--line:light-dark(#cfd1de,#3a3c52);--mid:light-dark(#9aa2ec,#5560c4)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1000px;margin:auto;padding:28px max(4vw,16px) 64px}
+h1,h2{font-family:"Shippori Mincho","Yu Mincho",serif;font-weight:600;line-height:1.3;word-break:auto-phrase;margin:0}
+h1{font-size:clamp(30px,5vw,46px)}
+h2{font-size:clamp(23px,3.4vw,31px);margin-bottom:14px}
+h3{font-size:17px;margin:30px 0 8px}
+p{margin:0 0 14px;max-width:44em}
+section{margin-top:60px;border-top:2px solid var(--ink);padding-top:18px}
+a{color:var(--blue);overflow-wrap:anywhere}
+.nb{display:inline-block}
+.small{font-size:14px;color:var(--sub)}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:32px;align-items:center}
+.top p{margin-top:16px}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--sub);margin-top:8px}
+svg{display:block;width:100%;height:auto;max-width:540px;margin:auto}
+svg text{font-family:inherit;font-size:13px;fill:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.6}
+th,td{text-align:start;vertical-align:top;padding:9px 10px 9px 0;border-bottom:1px solid var(--line)}
+thead th{border-bottom:2px solid var(--ink);font-size:14px}
+.num{text-align:end;white-space:nowrap}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0}
+.three>div{padding:16px;background:var(--soft);border-inline-end:3px solid var(--bg)}
+.three>div:last-child{background:var(--blue);color:var(--on);border:0}
+.three b{display:block;font-size:18px}
+.steps{display:grid;gap:4px;list-style:none;margin:0;padding:0}
+.steps li{background:var(--soft);padding:10px 14px}
+.steps li:nth-child(1){background:var(--blue);color:var(--on)}
+.steps li:nth-child(2){width:92%}
+.steps li:nth-child(3){width:84%}
+.steps li:nth-child(4){width:76%}
+.steps b{margin-inline-end:10px}
+.big{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;align-items:center;margin:8px 0 22px}
+.big strong{font:600 clamp(54px,12vw,92px)/1 "Shippori Mincho",serif;color:var(--blue);white-space:nowrap}
+.big p{margin:0}
+.bars{display:grid;gap:14px;margin:14px 0 8px}
+.bar span{display:flex;justify-content:space-between;font-size:14px}
+.bar div{display:flex;height:34px;gap:2px}
+.bar i{display:block}
+.a{background:var(--line)}.b{background:var(--blue)}.c{background:var(--mid)}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px}
+.key span::before{content:"";display:inline-block;width:12px;height:12px;margin-inline-end:6px;background:var(--k)}
+.cnt{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:8px 12px;align-items:center;margin:12px 0}
+.cnt div{display:flex;align-items:center;gap:10px}
+.cnt i{height:28px;background:var(--mid);display:block;width:var(--w)}
+.cnt .old{background:var(--line)}
+.cnt b{white-space:nowrap}
+ol.go{padding-inline-start:1.5em;margin:0}
+ol.go li{padding:5px 0}
+@media(max-width:700px){.top{grid-template-columns:minmax(0,1fr);gap:20px}.steps li{width:100%!important}}
+@media(max-width:600px){section{margin-top:46px}.three{grid-template-columns:minmax(0,1fr);gap:3px}.three>div{border:0}.big{grid-template-columns:minmax(0,1fr);gap:6px}.stack thead{display:none}.stack tr{display:block;padding:12px 0;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:2px 0 2px 6.5em;position:relative}.stack td::before{content:attr(data-l);position:absolute;inset-inline-start:0;width:6em;color:var(--sub);font-size:13px}.stack td:first-child{padding-inline-start:0;font-weight:700;font-size:16px}.stack td:first-child::before{content:none}}
+</style>
+</head>
+<body><main>
+<div class="top">
+<div>
+<h1><span class="nb">人が決め、</span><span class="nb">AIが作り、</span><span class="nb">機械が守る</span></h1>
+<p>AI駆動開発プラグインは、AIに開発を任せながら、品質と安全を保つための仕組みです。人は「何を作るか」と「できたか」を決めます。AIは設計からコードまでを作ります。守られているかは、機械が確かめます。</p>
+<p class="small">2026年12月11日の時点。決まりの文書はできています。仕組みは一部が動いていて、残りはこれから作ります。</p>
+</div>
+<figure>
+<svg viewBox="0 0 360 452" role="img" aria-label="人が要望を書き、AIが仕様を下書きし、人が承認し、AIが作り、機械が確かめ、高リスクだけ人が承認し、最後に人が受け入れてマージする流れ">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--ink)"/></marker></defs>
+<g fill="var(--soft)"><rect x="2" y="0" width="116" height="452"/><rect x="122" y="0" width="116" height="452"/><rect x="242" y="0" width="116" height="452"/></g>
+<g text-anchor="middle" font-weight="700"><text x="60" y="28" style="font-size:16px">人</text><text x="180" y="28" style="font-size:16px">AI</text><text x="300" y="28" style="font-size:16px">機械</text></g>
+<g fill="none" stroke="var(--ink)" stroke-width="2" marker-end="url(#ar)">
+<path d="M114 70H180V108"/><path d="M180 146V186H116"/><path d="M60 204V244H124"/><path d="M234 244H300V282"/>
+<path d="M300 320V360H116"/><path d="M300 360V418H116"/><path d="M60 378V398"/>
+<path d="M246 302H180V264" stroke-dasharray="5 4"/>
+</g>
+<g fill="var(--blue)"><rect x="6" y="52" width="108" height="36" rx="3"/><rect x="6" y="168" width="108" height="36" rx="3"/><rect x="6" y="342" width="108" height="36" rx="3"/><rect x="6" y="400" width="108" height="36" rx="3"/></g>
+<g fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"><rect x="126" y="110" width="108" height="36" rx="3"/><rect x="126" y="226" width="108" height="36" rx="3"/><rect x="246" y="284" width="108" height="36" rx="3"/></g>
+<g text-anchor="middle"><g style="--ink:var(--on)"><text x="60" y="75">要望を書く</text><text x="60" y="191">仕様を承認</text><text x="60" y="365">変更を承認</text><text x="60" y="423">受け入れ・反映</text></g>
+<text x="180" y="133">仕様を下書き</text><text x="180" y="249">設計・作る</text><text x="300" y="307">自動で確認</text>
+<text x="180" y="322">不合格なら直す</text><text x="205" y="353">高リスク</text><text x="205" y="411">低リスク</text></g>
+</svg>
+<figcaption>全体の流れ。青いところが、人の出番です。</figcaption>
+</figure>
+</div>
+
+<section>
+<h2>3つの決まりを重ねて使う</h2>
+<div class="three">
+<div><b>① 開発の作法</b>要望・仕様・テストなど、AIがいてもいなくても守ること。8項目</div>
+<div><b>② 役割分担</b>①のどれを人がやり、どれをAIがやるか。7項目</div>
+<div><b>③ ハーネス</b>②をAIに守らせる仕組み。10項目</div>
+</div>
+<p style="margin-top:14px">どのアプリにも使えるひな形です。セキュリティや性能など、アプリごとに違うことは「非機能要件のひな形」（9項目）から選びます。空欄のときは「おすすめ」になります。</p>
+</section>
+
+<section>
+<h2>全体の流れ：人は入口と出口を見る</h2>
+<table class="stack"><thead><tr><th>段階</th><th>AIがすること</th><th>確かめ方</th><th>人の承認</th></tr></thead><tbody>
+<tr><td>1 要望</td><td data-l="AI">抜けや矛盾を指摘する</td><td data-l="確かめ方">AIの指摘を人が見る</td><td data-l="人の承認">必ず</td></tr>
+<tr><td>2 仕様</td><td data-l="AI">画面と項目の表を下書きする</td><td data-l="確かめ方">人が読む</td><td data-l="人の承認">必ず</td></tr>
+<tr><td>3 設計</td><td data-l="AI">データの形や図を作る</td><td data-l="確かめ方">別のAIが見る</td><td data-l="人の承認">高リスクだけ</td></tr>
+<tr><td>4 テスト・実装</td><td data-l="AI">先にテストを書き、次にコードを書く</td><td data-l="確かめ方">機械が合否を決める</td><td data-l="人の承認">いらない</td></tr>
+<tr><td>5 レビュー</td><td data-l="AI">仕様と突き合わせ、指摘を直す</td><td data-l="確かめ方">機械と別のAI</td><td data-l="人の承認">高リスクだけ</td></tr>
+<tr><td>6 受け入れ</td><td data-l="AI">確かめる手順を用意する</td><td data-l="確かめ方">人が本物の画面で操作する</td><td data-l="人の承認">必ず</td></tr>
+<tr><td>7 反映</td><td data-l="AI">変更の申請（PR）を作る</td><td data-l="確かめ方">すべて合格のときだけ</td><td data-l="人の承認">ボタンを人が押す</td></tr>
+</tbody></table>
+<h3>リスクで、人の見る量を変える</h3>
+<table class="stack"><thead><tr><th>区分</th><th>どんな変更か</th><th>人がすること</th></tr></thead><tbody>
+<tr><td>低リスク</td><td data-l="変更">言葉や見た目、文書、小さな不具合の修正</td><td data-l="人">中身は見ず、反映のボタンを押す</td></tr>
+<tr><td>高リスク</td><td data-l="変更">ログイン、お金の計算、秘密情報、DBの形、AIの設定など</td><td data-l="人">意図・影響・テスト・指摘への対応の4点を見て承認する</td></tr>
+</tbody></table>
+<p class="small" style="margin-top:10px">迷った変更は、高リスクとして扱います。</p>
+</section>
+
+<section>
+<h2>ハーネスの特徴：お願いではなく、仕組みで止める</h2>
+<p>AIは、文書に書いた決まりを守らないことがあります。そこで、守らないと困ることほど、強い方法で守ります。</p>
+<ol class="steps">
+<li><b>止める</b>戻せない操作をさせない（プッシュ、秘密情報を読む）</li>
+<li><b>確かめる</b>合否を機械が決める（テスト、安全の検査）</li>
+<li><b>人に聞く</b>判断が要るときに止まる（仕様、高リスク）</li>
+<li><b>読ませる</b>書き方や考え方を伝える文書</li>
+</ol>
+<p class="small" style="margin-top:8px">上にあるほど強い守り方です。</p>
+<h3>主な特徴と、今の状態</h3>
+<table class="stack"><thead><tr><th>特徴</th><th>何が防げるか</th></tr></thead><tbody>
+<tr><td>プッシュを止める</td><td data-l="防げること">人の知らないうちに外へ出る</td></tr>
+<tr><td>承認は機械が記録する</td><td data-l="防げること">AIが「承認された」と書いてしまう</td></tr>
+<tr><td>承認した文書を守る</td><td data-l="防げること">決めた仕様が、あとで変わる</td></tr>
+<tr><td>テストを先に書かせる</td><td data-l="防げること">テストのないコードが増える</td></tr>
+<tr><td>要望からテストまでつなぐ</td><td data-l="防げること">作り忘れ、頼んでいない機能</td></tr>
+<tr><td>柵がこわれたら止まる</td><td data-l="防げること">故障に気づかず素通りする</td></tr>
+<tr><td>秘密情報・DBを守る</td><td data-l="防げること">鍵がもれる、本物のデータがこわれる</td></tr>
+<tr><td>リスクを自動で分ける</td><td data-l="防げること">全部を人が見て、時間がかかる</td></tr>
+<tr><td>3回直せなければ止まる</td><td data-l="防げること">AIがずっと直し続ける</td></tr>
+<tr><td>失敗を仕組みに戻す</td><td data-l="防げること">同じ失敗のくり返し</td></tr>
+</tbody></table>
+</section>
+</main></body></html>

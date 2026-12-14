@@ -29,7 +29,6 @@
 | スクリプト | `setup.js` | detect / apply / sync-templates |
 | スクリプト | `profile.js` | 工程ごとの型（モデル・方針）を返す |
 | テンプレート | `templates/*.md` | 成果物の雛形。`EDIT` ブロックの外は LOCK（変更不可） |
-| 別物 | `audit-kit/` | 作成済みアプリの検査キット（本プラグインとは独立、Node のみ） |
 
 ## 3. 工程と成果物
 
@@ -184,10 +183,7 @@ specs/<NNN-slug>/{trace, review-checks, acceptance, amendments}.md   自動生�
 PATH.md   state.json から自動生成
 ```
 
-## 11. audit-kit（別物）
-完成済みアプリを段階ごとに検査する独立ツール。`node audit-kit/install.js <アプリ>` で導入し、`/audit` で進める。段階は intake → requirements → mechanical → bugs → final で、各段階で直してから閉じる。`met`/`ok` には根拠（file:行）が必須、`finding fix` はコミット後のみ記録できる。
-
-## 12. docs/flow.html の更新内容（2026-11-12）
+## 11. docs/flow.html の更新内容（2026-11-12）
 - 図1: 任意の design ノードを追加。受け入れ・レビューからの差し戻しは「まず実装へ→戻り先を人が選ぶ」に修正し、戻り先に design を追加。
 - 図4（新規）: design の流れ。
 - 図3: 説明文に `add-fix`（修正タスク）を追記。
