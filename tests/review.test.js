@@ -56,6 +56,7 @@ test("review: 機械チェックを通ると、承認を求められ、承認す
   assert.ok(fs.existsSync(path.join(root, "specs/001-login/review-checks.md")));
   assert.match(h.read(root, "specs/001-login/review-checks.md"), /001-AC-01-01 \| 自動テスト \| tests\/a\.test\.js/);
   assert.equal(h.ask(root, "001", "review").denied, false);
+  h.aiReview(root);
   h.answer(root, "001", "review", "承認");
   assert.equal(h.state(root).features["001-login"].phase, "acceptance");
 });
@@ -67,6 +68,7 @@ test("review: AC を確かめるテストがないと止まる。「人が確認
   const ng = rv(root, "check");
   assert.equal(ng.code, 1);
   assert.match(ng.out, /001-AC-01-04 を確かめるテストがありません/);
+  h.aiReview(root);
   h.answer(root, "001", "review", "承認");
   assert.equal(h.state(root).features["001-login"].phase, "review", "問題があるあいだは「承認」を記録しない");
   // review.md で「人が確認」に切り替える
@@ -132,6 +134,7 @@ test("acceptance: 自動テストの AC と人が確認する AC に分かれ、
   fs.writeFileSync(req, fs.readFileSync(req, "utf8").replace("正常系 | | | | 自動テスト", "正常系 | | | | 人が確認"));
   assert.equal(h.node(root, "state.js", ["start"]).code, 0, "review の途中でも start は同じ工程を続けるだけ");
   assert.equal(rv(root, "check").code, 0);
+  h.aiReview(root);
   h.answer(root, "001", "review", "承認");
   commitAll(root, "approve review");
   const s = h.node(root, "state.js", ["start"]);
@@ -193,8 +196,8 @@ test("差し戻し → implement: 修正タスク（F-xx）を足して TDD で�
   assert.equal(f0.phase, "implement");
   assert.equal(f0.tdd["001-T-01"].step, "done", "完了したタスクの記録は残る");
   // 実装の承認は、修正タスクが終わるまで求められない
-  assert.match(tdd(root, "add-fix", "--title", "x", "--ac", "001-AC-99-99").err, /requirements.md にない AC/);
-  const a = tdd(root, "add-fix", "--title", "入力の検証を足す", "--ac", "001-AC-01-02", "--finding", "001-R-01");
+  assert.match(tdd(root, "add-fix", "--title", "x", "--prevent", "t", "--ac", "001-AC-99-99").err, /requirements.md にない AC/);
+  const a = tdd(root, "add-fix", "--title", "入力の検証を足す", "--prevent", "テストを足す", "--ac", "001-AC-01-02", "--finding", "001-R-01");
   assert.equal(a.code, 0, a.err);
   assert.match(h.answer(root, "001", "implement", "承認").context, /記録していません/);
   doTask(root, "001-F-01", "tests/fix.test.js", "// 001-AC-01-02 検証がないと失敗する\n", "src/fix.txt");
@@ -208,6 +211,7 @@ test("差し戻し → implement: 修正タスク（F-xx）を足して TDD で�
 test("差し戻し: 受け入れからも実装に戻り、戻り先を聞かれる", () => {
   const root = projectInReview();
   assert.equal(rv(root, "check").code, 0);
+  h.aiReview(root);
   h.answer(root, "001", "review", "承認");
   commitAll(root, "approve review");
   assert.equal(h.node(root, "state.js", ["start"]).code, 0);
@@ -222,5 +226,5 @@ test("修正タスクの指定が足りないと追加できない", () => {
   const root = projectInReview();
   h.answer(root, "001", "review", "差し戻し");
   assert.match(tdd(root, "add-fix", "--ac", "001-AC-01-01").err, /--title/);
-  assert.match(tdd(root, "add-fix", "--title", "x").err, /--ac か --spec/);
+  assert.match(tdd(root, "add-fix", "--title", "x", "--prevent", "t").err, /--ac か --spec/);
 });

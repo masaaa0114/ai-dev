@@ -20,6 +20,8 @@ const trace = require("./lib/trace");
 const tdd = require("./lib/tdd");
 const review = require("./lib/review");
 const amend = require("./lib/amend");
+const risk = require("./lib/risk");
+const verdict = require("./lib/verdict");
 
 function fail(msg) {
   console.error(`[ai-dev] ${msg}`);
@@ -129,7 +131,6 @@ function cmdDesign(root, args) {
   const state = c.loadState(root);
   const f = currentFeature(root, state);
   if (f.design && f.design.status === "approved") fail("design はすでに承認済みです。直すには、人が差し戻しで design を戻り先に選ぶ必要があります。");
-  if (!f.approved.includes("requirements")) fail("design は要件定義の承認のあとに始めます。");
   if (f.phase !== "spec") fail("design は spec の承認の前（今の工程が spec のとき）にだけ始められます。");
   const id = state.current;
   const tplDir = c.paths(root).templates;
@@ -236,6 +237,113 @@ function cmdAmend(root, args) {
   console.log(`[ai-dev] ${c.relFromRoot(root, file)} に補足を記録しました。承認済みの成果物は変えていません。承認の質問のときに、この差分を人に見せてください。`);
 }
 
+// 人の承認がいらない工程を、機械の確認が通ったときだけ次へ進める。
+// 要件定義は spec の承認でまとめて承認するので、ここでは凍結しない。
+function cmdAdvance(root) {
+  const state = c.loadState(root);
+  const f = currentFeature(root, state);
+  const id = state.current;
+  const phase = f.phase;
+  if (f.status !== "in_progress") fail("作業中の工程ではありません（state.js start）。");
+  if (!["requirements", "plan", "tasks", "implement", "review"].includes(phase)) fail(`${c.PHASE_LABELS[phase]} は、人の承認が必要です。`);
+  if (c.designPending(f)) fail("design が未承認です。");
+  const file = c.PHASE_FILES[phase];
+  if (file) {
+    const doc = path.join(root, "specs", id, file);
+    const tpl = path.join(c.paths(root).templates, file);
+    if (!fs.existsSync(doc)) fail(`成果物 specs/${id}/${file} がありません。`);
+    if (fs.existsSync(tpl)) {
+      const r = checkLock(render(fs.readFileSync(tpl, "utf8"), { NNN: c.featureNumber(id), feature: id }), fs.readFileSync(doc, "utf8"));
+      if (!r.ok) fail(`${file}: ${r.reason}`);
+    }
+  }
+  const t = trace.traceFeature(root, id, phase);
+  if (t && t.errors.length) fail(`トレースに問題があります。\n- ${t.errors.join("\n- ")}`);
+  if (phase === "implement") {
+    const left = tdd.remaining(f);
+    if (!f.tdd || !Object.keys(f.tdd).length || left.length) fail(`終わっていないタスクがあります: ${left.join("・") || "記録なし"}`);
+  }
+  if (phase === "plan") {
+    const check = path.join(root, "specs", id, "design-check.md");
+    if (!fs.existsSync(check) || fs.statSync(check).mtimeMs < fs.statSync(path.join(root, "specs", id, "plan.md")).mtimeMs) {
+      fail("別の AI の設計の確認がありません（ai-dev:design-check を呼んでください。plan.md を直したら呼び直します）。");
+    }
+    if (!verdict.trusted(root, id, f, "design-check.md")) fail("design-check.md が、設計を確認する AI の書いた内容ではありません（ai-dev:design-check を呼び直してください）。");
+    if (!/^判定[:：]\s*合格\s*$/m.test(fs.readFileSync(check, "utf8"))) fail("設計の確認が合格していません（design-check.md の指摘を直してください）。");
+  }
+  if (phase === "review") {
+    const why = review.approvalBlocker(root, id, f, "review");
+    if (why) fail(why);
+  }
+  if (phase === "plan" || phase === "review") {
+    const r = risk.assess(root, id, f, phase);
+    if (r.level === "high") fail(`高リスクなので、人の承認が必要です。\n- ${r.reasons.join("\n- ")}`);
+  }
+  if (phase !== "requirements" && !f.approved.includes(phase)) f.approved.push(phase);
+  f.history.push({ at: new Date().toISOString(), phase, decision: "auto" });
+  f.phase = c.nextPhase(phase);
+  f.status = "not_started";
+  f.resume_note = null;
+  if (t) trace.writeTraceMd(root, id, phase, t);
+  c.saveState(root, state);
+  console.log(`[ai-dev] ${id} の${c.PHASE_LABELS[phase]}は、人の承認なしで進めました。次の工程: ${c.PHASE_LABELS[f.phase]}。`);
+}
+
+function cmdRisk(root, args) {
+  const state = c.loadState(root);
+  const f = currentFeature(root, state);
+  if (args[0] === "high") {
+    const reason = args[args.indexOf("--reason") + 1];
+    if (args.indexOf("--reason") < 0 || !reason) fail('使い方: state.js risk high --reason "なぜ"');
+    f.risk_forced = reason;
+    c.saveState(root, state);
+  } else if (args.length) fail("リスクは上げることだけできます: state.js risk [high --reason X]");
+  const r = risk.assess(root, state.current, f, c.PHASES.indexOf(f.phase) <= c.PHASES.indexOf("plan") ? "plan" : "review");
+  console.log(`[ai-dev] リスク: ${r.level === "high" ? "高" : "低"}${r.reasons.length ? "\n- " + r.reasons.join("\n- ") : ""}`);
+}
+
+// レビューで問題が見つかったら、人を待たずに実装へ戻って直す。3回まで。
+function cmdFix(root) {
+  const state = c.loadState(root);
+  const f = currentFeature(root, state);
+  if (f.phase !== "review" || f.status !== "in_progress") fail("fix はレビューの工程でだけ使えます。");
+  const open = review.listFindings(root, state.current).filter((x) => x.severity === "blocker" && review.unresolved(x));
+  const verdict = path.join(root, "specs", state.current, "ai-review.md");
+  const rejected = fs.existsSync(verdict) && /^判定[:：]\s*不合格/m.test(fs.readFileSync(verdict, "utf8"));
+  if (!open.length && !rejected && !(f.review_check && !f.review_check.ok)) fail("直す問題（未解決の blocker か機械チェックの不合格）がありません。");
+  if ((f.fix_rounds || 0) >= 3) fail("3回直しても合格しません。止まって、人に聞いてください（承認の質問で「差し戻し」か「一時中断」を選んでもらう）。");
+  f.fix_rounds = (f.fix_rounds || 0) + 1;
+  f.approved = f.approved.filter((p) => p !== "implement");
+  f.phase = "implement";
+  delete f.review_check;
+  c.saveState(root, state);
+  console.log(`[ai-dev] 実装に戻りました（${f.fix_rounds}/3回目）。tdd.js add-fix で修正タスクを足してください。`);
+}
+
+// PR の説明を作る。push は人、そのあと AI が gh pr create、マージは人。
+function cmdPr(root) {
+  const state = c.loadState(root);
+  const f = currentFeature(root, state);
+  const id = state.current;
+  if (f.status !== "done") fail("PR は、受け入れが承認されたあとに作ります。");
+  const read = (file) => {
+    const p = path.join(root, "specs", id, file);
+    return fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "";
+  };
+  const r = risk.assess(root, id, f, "review");
+  const body = [
+    `## 何のためか`, trace.editBlock(read("request.md"), "want").trim() || "（要望書を参照）", "",
+    `仕様: specs/${id}/spec.md`, "",
+    `## リスク: ${r.level === "high" ? "高" : "低"}`, ...r.reasons.map((x) => `- ${x}`), "",
+    "## 確認の結果", read("acceptance.md") || "（acceptance.md なし）", "",
+    "## 元に戻す方法", "このPRを取り消すコミットを足す（revert）。", "",
+    "AI（Claude Code）が作成しました。",
+  ].join("\n");
+  const dest = path.join(root, "specs", id, "pr.md");
+  fs.writeFileSync(dest, body + "\n");
+  console.log(`[ai-dev] PR の説明を specs/${id}/pr.md に作りました。コミットして、人に push してもらってから:\ngh pr create --title "${id}" --body-file specs/${id}/pr.md`);
+}
+
 function cmdShow(root) {
   const state = c.loadState(root);
   const ids = Object.keys(state.features).sort();
@@ -289,4 +397,8 @@ else if (cmd === "trace") cmdTrace(root);
 else if (cmd === "design") cmdDesign(root, args);
 else if (cmd === "rewind") cmdRewind(root, args);
 else if (cmd === "amend") cmdAmend(root, args);
-else fail("使い方: state.js show | new <slug> | start | design start | note --done X --next Y [--open Q] | switch <機能ID> | trace | rewind <工程|design> --reason X | amend <ID> --note X --reason Y");
+else if (cmd === "advance") cmdAdvance(root);
+else if (cmd === "risk") cmdRisk(root, args);
+else if (cmd === "fix") cmdFix(root);
+else if (cmd === "pr") cmdPr(root);
+else fail("使い方: state.js advance | risk | fix | pr | show | new <slug> | start | design start | note --done X --next Y [--open Q] | switch <機能ID> | trace | rewind <工程|design> --reason X | amend <ID> --note X --reason Y");

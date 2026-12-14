@@ -2,14 +2,17 @@
 // 承認を書けるのは、このフックだけ。
 const c = require("../lib/common");
 const trace = require("../lib/trace");
+const verdict = require("../lib/verdict");
 const { readInput, addContext, logError } = require("../lib/hookio");
 
 const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
 const REWIND_MARK = /\[rewind:(\d{3})\]/;
+const RETRY_MARK = /\[retry:(\d{3})\]/;
 
 async function main() {
   const input = await readInput();
-  if (input.tool_name !== "AskUserQuestion" || input.agent_id) return;
+  if (input.tool_name !== "AskUserQuestion") return recordVerdict(input);
+  if (input.agent_id) return;
   const root = c.findProjectRoot(input.cwd);
   if (!root) return;
   try {
@@ -20,6 +23,11 @@ async function main() {
     for (const q of ti.questions || []) {
       const answer = answers[q.question];
       if (typeof answer !== "string") continue;
+      const retry = (q.question || "").match(RETRY_MARK);
+      if (retry) {
+        notes.push(applyRetry(state, retry[1], answer));
+        continue;
+      }
       const rw = (q.question || "").match(REWIND_MARK);
       if (rw) {
         notes.push(applyRewind(state, rw[1], answer));
@@ -32,6 +40,18 @@ async function main() {
     if (notes.length === 0) return;
     c.saveState(root, state);
     addContext("PostToolUse", notes.join("\n"));
+  } catch (err) {
+    logError(root, err);
+  }
+}
+
+// 確認役の AI が判定を書いたら、その内容を記録する。
+function recordVerdict(input) {
+  const root = input.agent_id && c.findProjectRoot(input.cwd);
+  if (!root) return;
+  try {
+    const state = c.loadState(root);
+    if (verdict.record(root, state, (input.tool_input || {}).file_path, input.agent_type)) c.saveState(root, state);
   } catch (err) {
     logError(root, err);
   }
@@ -58,6 +78,8 @@ function apply(root, state, num, phase, answer) {
     if (why) return `[ai-dev] ${id}: ${why}`;
   }
   if (decision === "approve") {
+    // spec の承認は、要件定義もまとめて承認する。
+    if (phase === "spec" && !f.approved.includes("requirements")) f.approved.push("requirements");
     if (!f.approved.includes(phase)) f.approved.push(phase);
     const next = c.nextPhase(phase);
     f.phase = next || phase;
@@ -94,6 +116,19 @@ function apply(root, state, num, phase, answer) {
     return `[ai-dev] ${id} の${label}は「修正」です。何を直すかを人に聞いてから直し、もう一度承認を求めてください。`;
   }
   return `[ai-dev] ${id} の${label}への答え「${answer}」は承認の選択肢ではないため、状態は変えていません。`;
+}
+
+// 3回失敗して止まったあと、人が「続ける」を選んだら、もう一度だけ数え直す。
+function applyRetry(state, num, answer) {
+  const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
+  const f = id && state.features[id];
+  const stuck = Object.values((f && f.tdd) || {}).find((e) => e.stuck);
+  if (!stuck) return "[ai-dev] 止まっているタスクはありません。";
+  f.history.push({ at: new Date().toISOString(), phase: f.phase, decision: "retry", answer });
+  if (!answer.trim().startsWith("続ける")) return `[ai-dev] 止まったままです（答え: ${answer}）。人の指示に従ってください。`;
+  stuck.stuck = false;
+  stuck.fails = 0;
+  return `[ai-dev] ${id} のタスクを再開できます。前と違う直し方を試してください。`;
 }
 
 // design の承認の答え。f.design だけを変える（f.phase・f.approved・f.tdd・f.rewind_pending には触らない）。

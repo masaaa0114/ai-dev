@@ -45,11 +45,17 @@ function activeOrFail(ctx, wantStep) {
   if (!wants.includes(entry.step)) {
     fail(`${id} は今 ${tdd.STEP_LABELS[entry.step]} の段階です。「${wants.join("・")}」の検証はできません（順番は red → green → refactor です）。`);
   }
+  if (entry.stuck) fail(`${id} は3回続けて失敗したので止まっています。AskUserQuestion で「[retry:${c.featureNumber(ctx.state.current)}] ${id} をどうしますか」（options: 続ける／一時中断）と人に聞いてください。`);
   return { id, entry, task: ctx.tasks.find((t) => t.id === id) };
 }
 
 function record(entry, event, extra = {}) {
   entry.history.push({ at: new Date().toISOString(), event, ...extra });
+  // 同じタスクで3回続けて失敗したら止まる。通ったら数え直す。
+  if (event.endsWith("-rejected")) {
+    entry.fails = (entry.fails || 0) + 1;
+    if (entry.fails >= 3) entry.stuck = true;
+  } else if (/^(red|red-waived|red-after-back|green|refactor)$/.test(event)) entry.fails = 0;
 }
 
 function snap(ctx, task) {
@@ -299,12 +305,13 @@ function cmdAddFix(ctx, args) {
   for (let i = 0; i < args.length; i += 2) {
     const k = (args[i] || "").replace(/^--/, "");
     const v = args[i + 1] || "";
-    if (k === "title" || k === "finding") opt[k] = v;
+    if (k === "title" || k === "finding" || k === "prevent") opt[k] = v;
     else if (["ac", "spec", "test"].includes(k)) opt[k].push(...v.split(/[,、\s]+/).filter(Boolean));
     else fail(`知らないオプションです: ${args[i]}`);
   }
   if (!opt.title) fail("--title（直すこと）が必要です。");
   if (/Program Files[\\/]Git/i.test(opt.title)) fail('--title に、Git Bash がパスと勘違いして変換した文字（"C:/Program Files/Git/…"）が入っています。先頭が / の語（例 /assets）を含むときは、MSYS_NO_PATHCONV=1 を付けて実行するか、PowerShell で実行してください。');
+  if (!opt.prevent) fail("--prevent（同じ失敗を防ぐ仕組み: 足すテスト・自動の確認・決まりの一文）が必要です。");
   if (opt.ac.length === 0 && opt.spec.length === 0) fail("--ac か --spec（どの AC・SPEC に関わる修正か）が必要です。");
   const known = new Set(review.listAcs(ctx.root, ctx.state.current).map((a) => a.id));
   const bad = opt.ac.filter((a) => !known.has(a));
@@ -312,7 +319,7 @@ function cmdAddFix(ctx, args) {
   mustTestCommand(ctx);
   const n = Math.max(0, ...Object.keys(ctx.f.tdd).filter((k) => ctx.f.tdd[k].fix).map((k) => Number(k.split("-F-")[1])));
   const id = `${c.featureNumber(ctx.state.current)}-F-${String(n + 1).padStart(2, "0")}`;
-  ctx.f.tdd[id] = { step: "pending", history: [], fix: { title: opt.title, acs: opt.ac, specs: opt.spec, finding: opt.finding || "", testFiles: opt.test } };
+  ctx.f.tdd[id] = { step: "pending", history: [], fix: { title: opt.title, acs: opt.ac, specs: opt.spec, finding: opt.finding || "", prevent: opt.prevent, testFiles: opt.test } };
   save(ctx);
   console.log(`[ai-dev] 修正タスク ${id} を足しました（${opt.title}）。node tdd.js start ${id} で、red から始めてください。`);
 }

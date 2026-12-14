@@ -163,6 +163,8 @@ function apply(root, sets) {
   const deny = mergeDeny(path.join(root, ".claude", "settings.json"));
   if (deny.length) done.push(`.claude/settings.json の deny に追記しました: ${deny.join(", ")}`);
   if (writeIfMissing(path.join(root, "specs", "constitution.md"), "# constitution\n\nこのプロジェクトで決まったルールだけを書きます。\n")) done.push("specs/constitution.md を作りました");
+  const nfr = path.join(PLUGIN_TEMPLATES, "..", "docs", "templates", "non-functional.md");
+  if (writeIfMissing(path.join(root, "docs", "non-functional.md"), fs.readFileSync(nfr, "utf8"))) done.push("docs/non-functional.md を作りました（非機能要件。空欄はおすすめになります）");
   if (writeIfMissing(path.join(root, "docs", "decisions.md"), "# 決定事項（機能をまたぐもの）\n\n| 日付 | 決定 | 理由 | 没案 | 決定者 |\n| --- | --- | --- | --- | --- |\n")) done.push("docs/decisions.md を作りました");
 
   const common = require("./lib/common");

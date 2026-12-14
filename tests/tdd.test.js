@@ -294,7 +294,7 @@ test("add-fix: Git Bash のパス変換で化けたタイトルは止める", ()
   write(root, "src/a.txt", "ok");
   tdd(root, "green");
   tdd(root, "refactor");
-  const r = tdd(root, "add-fix", "--title", "C:/Program Files/Git/assets の注記", "--ac", "001-AC-01-01");
+  const r = tdd(root, "add-fix", "--title", "C:/Program Files/Git/assets の注記", "--prevent", "テスト", "--ac", "001-AC-01-01");
   assert.notEqual(r.code, 0);
   assert.match(r.err, /MSYS_NO_PATHCONV/);
 });
@@ -307,7 +307,7 @@ test("add-fix: --test のファイル名は、文字の s で分割されない�
   write(root, "src/a.txt", "ok");
   tdd(root, "green");
   tdd(root, "refactor");
-  const r = tdd(root, "add-fix", "--title", "x", "--ac", "001-AC-01-01", "--test", "tests/test_startup.py, tests/b.test.js");
+  const r = tdd(root, "add-fix", "--title", "x", "--prevent", "テスト", "--ac", "001-AC-01-01", "--test", "tests/test_startup.py, tests/b.test.js");
   assert.equal(r.code, 0, r.err);
   const f = h.state(root).features["001-login"].tdd["001-F-01"].fix;
   assert.deepEqual(f.testFiles, ["tests/test_startup.py", "tests/b.test.js"]);

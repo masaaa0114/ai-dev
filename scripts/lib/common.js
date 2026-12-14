@@ -19,7 +19,7 @@ const PHASE_LABELS = {
   request: "要望書",
   requirements: "要件定義",
   spec: "spec",
-  plan: "plan",
+  plan: "設計（plan）",
   tasks: "tasks",
   implement: "実装",
   review: "レビュー",

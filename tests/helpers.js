@@ -111,4 +111,18 @@ function answerRewind(root, num, label) {
   return hook(root, "post-tool.js", { tool_name: "AskUserQuestion", tool_input: ti, tool_response: ti });
 }
 
-module.exports = { makeProject, node, hook, state, read, answer, ask, git, projectInImplement, rewind, answerRewind };
+// レビューする AI が「合格」の判定を書いた、という状態を作る。
+function aiReview(root, verdict = "合格") {
+  const sha = git(root, "rev-parse", "HEAD").stdout.trim();
+  writeVerdict(root, "ai-review.md", "ai-dev:review", `コミット: ${sha}\n判定: ${verdict}\n`);
+}
+
+// 確認役の AI が編集ツールで書いた、という状態（ファイルと PostToolUse の記録）を作る。
+function writeVerdict(root, name, agentType, content) {
+  const file = path.join(root, "specs/001-login", name);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+  hook(root, "post-tool.js", { tool_name: "Write", tool_input: { file_path: file, content }, agent_id: "a1", agent_type: agentType });
+}
+
+module.exports = { writeVerdict, aiReview, makeProject, node, hook, state, read, answer, ask, git, projectInImplement, rewind, answerRewind };

@@ -180,12 +180,13 @@ function mergeIntoMain(cmd, projectDir) {
 }
 
 function checkCommand(cmd, projectDir, cfg) {
-  const text = String(cmd || "");
+  const text = stripProse(cmd);
   for (const f of COMMAND_FENCES) if (f.re.test(text)) return f.reason;
   if (mergeIntoMain(text, projectDir)) return "main へのマージは人だけが行います。";
 
   const toks = tokens(text);
   if (toks.some((t) => isSecretName(baseName(t), cfg))) return SECRET_REASON;
+  if (secretWouldBeCommitted(text, projectDir, cfg)) return COMMIT_REASON;
 
   const dbNames = realDbNames(cfg);
   if (dbNames.length) {
@@ -204,6 +205,85 @@ function checkCommand(cmd, projectDir, cfg) {
     if (hit) return SETTING_REASON;
   }
   return null;
+}
+
+// --- 説明の文章を除く -----------------------------------------------------
+
+// コミットメッセージとコメントは、実行されない文章なので、柵の対象から外す。
+// 中でコマンドが動く書き方（$( ) やバッククォート）は、外さない。
+function stripProse(cmd) {
+  let text = String(cmd || "");
+  if (gitSub("(commit|tag|merge|notes|stash)").test(text) || /\bgh(\.exe)?\s+(pr|issue|release)\b/i.test(text)) {
+    const flag = String.raw`((?:^|\s)(?:-[a-z]*m|--message|--body|--title|--notes)(?:=|\s*))`;
+    // -m "$(cat <<'EOF' … EOF )" の形
+    text = text.replace(new RegExp(flag + String.raw`"\$\(cat <<-?\s*(['"])(\w+)\2\r?\n[\s\S]*?\r?\n\s*\3\r?\n\s*\)"`, "g"), '$1""');
+    // PowerShell の @' … '@
+    text = text.replace(new RegExp(flag + String.raw`@'\r?\n[\s\S]*?\r?\n'@`, "g"), '$1""');
+    text = text.replace(new RegExp(flag + String.raw`'[^']*'`, "g"), '$1""');
+    text = text.replace(new RegExp(flag + String.raw`"((?:\\.|[^"\\])*)"`, "g"), (all, head, body) => (/\$\(|\x60/.test(body) ? all : head + '""'));
+  }
+  return stripComments(text);
+}
+
+// 引用符の外で、行の頭か空白のあとにある # から行の終わりまでを除く。
+function stripComments(text) {
+  let out = "";
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "\\" && quote !== "'") {
+      out += ch + (text[i + 1] || "");
+      i++;
+      continue;
+    }
+    if (quote) {
+      if (ch === quote) quote = "";
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === "#" && (i === 0 || /[\s;]/.test(text[i - 1]))) {
+      while (i + 1 < text.length && text[i + 1] !== "\n") i++;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+// --- 秘密のファイルのコミット ---------------------------------------------
+
+const COMMIT_REASON = "秘密のファイル（.env や鍵のファイル）が、コミットに入ろうとしています。.gitignore に足して、コミットの対象から外してください。外し方が分からないときは、人に聞いてください。";
+
+// ファイル名を書かなくても（git add -A や git commit）、秘密のファイルが入るときは止める。
+function secretWouldBeCommitted(cmd, projectDir, cfg) {
+  const adds = [...cmd.matchAll(new RegExp(GIT + String.raw`add(?![\w-])([^;&|\n]*)`, "gi"))];
+  const commits = gitSub("commit").test(cmd);
+  if (!adds.length && !commits) return false;
+  const broad = adds.some((m) =>
+    tokens(m[1]).some((a) => {
+      if (/^(-A|-u|--all|--update)$/.test(a)) return true;
+      if (a.startsWith("-")) return false;
+      const p = path.resolve(projectDir, a);
+      return !fs.existsSync(p) || !fs.statSync(p).isFile();
+    }),
+  );
+  const all = gitSub("commit", String.raw`[^;&|\n]*\s(-[a-z]*a[a-z]*|--all)(?![\w-])`, "").test(cmd);
+  const r = spawnSync("git", ["status", "--porcelain", "-z", "--untracked-files=all"], { cwd: projectDir, encoding: "utf8", timeout: 10000 });
+  // 調べられなかったときは、呼び出し側で止める（通さない）。
+  if (r.error) throw r.error;
+  if (r.status !== 0) return false; // git のリポジトリでなければ、コミットできない
+  const entries = r.stdout.split("\0");
+  for (let i = 0; i < entries.length; i++) {
+    if (!entries[i]) continue;
+    const staged = entries[i][0];
+    const work = entries[i][1];
+    const file = entries[i].slice(3);
+    if (staged === "R" || staged === "C") i++; // 次の要素は元の名前
+    if (!isSecretName(baseName(file), cfg)) continue;
+    if (commits && "AMRC".includes(staged)) return true;
+    if (broad && work !== " " && work !== "D") return true;
+    if (all && work === "M") return true;
+  }
+  return false;
 }
 
 // --- ファイルの柵 ---------------------------------------------------------
@@ -265,8 +345,13 @@ function isFencesSectionChanged(abs, tool, ti, projectDir) {
   let a;
   let b;
   try {
-    b = JSON.parse(before).fences;
-    a = JSON.parse(after).fences;
+    // リスクの分け方（risk）も、AI がゆるめられないようにする。
+    const pick = (t) => {
+      const j = JSON.parse(t);
+      return [j.fences, j.risk];
+    };
+    b = pick(before);
+    a = pick(after);
   } catch {
     return true; // 読めない JSON にする変更は、止める側に倒す
   }

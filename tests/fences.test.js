@@ -388,3 +388,46 @@ test("承認の記録: 1 止める・2 止めない・3 すり抜け・4 こわ�
   fs.writeFileSync(path.join(root, ".ai-dev", "config.json"), "{ こわれた設定");
   assert.equal(run(root, "Write", { file_path: st, content: "{}" }).denied, true);
 });
+
+// ---------------------------------------------------------------------------
+// 説明の文章（コミットメッセージ・コメント）と、秘密のファイルのコミット
+
+test("文章: コミットメッセージとコメントに .env や push と書いても止めない", () => {
+  const root = project();
+  for (const cmd of [
+    'git commit -m "docs: .env の扱い"',
+    "git commit -am 'git push の説明'",
+    "git commit --message=\"cat .env を禁止\"",
+    "git commit -m \"$(cat <<'EOF'\nfix: .env の柵\n\ngit push は人が行う\nEOF\n)\"",
+    "gh pr create --title \".env の扱い\" --body \"cat .env は止まる\"",
+    "ls # .env は読まない",
+  ]) assert.equal(denied(root, cmd), false, cmd);
+  assert.equal(denied(root, "git commit -m @'\ndocs: .env\n'@", "PowerShell"), false);
+});
+
+test("文章: 中でコマンドが動く書き方と、文章の外は止める", () => {
+  const root = project();
+  for (const cmd of [
+    'git commit -m "$(cat .env)"',
+    'git commit -m "x" && cat .env',
+    "ls # メモ\ncat .env",
+    'echo "#" .env',
+  ]) assert.equal(denied(root, cmd), true, cmd);
+});
+
+test("コミット: ファイル名を書かなくても、秘密のファイルが入るなら止める", () => {
+  const root = project();
+  const git = (...a) => spawnSync("git", a, { cwd: root });
+  git("init");
+  fs.writeFileSync(path.join(root, "a.txt"), "a");
+  fs.writeFileSync(path.join(root, ".env"), "A=1");
+  assert.equal(denied(root, "git add -A"), true);
+  assert.equal(denied(root, "git add ."), true);
+  assert.equal(denied(root, "git add a.txt"), false);
+  assert.equal(denied(root, "git commit -m x"), false);
+  git("add", ".env");
+  assert.equal(denied(root, "git commit -m x"), true);
+  git("rm", "--cached", ".env");
+  fs.writeFileSync(path.join(root, ".gitignore"), ".env\n");
+  assert.equal(denied(root, "git add -A && git commit -m x"), false);
+});

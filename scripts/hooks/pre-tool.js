@@ -14,6 +14,7 @@ const fences = require("../lib/fences");
 
 const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
 const REWIND_MARK = /\[rewind:(\d{3})\]/;
+const RETRY_MARK = /\[retry:(\d{3})\]/;
 const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
 async function main() {
@@ -32,7 +33,19 @@ async function main() {
     const ti = input.tool_input || {};
     if (tool === "AskUserQuestion") return checkApprovalQuestion(root, input, ti);
     if (tool === "Bash" || tool === "PowerShell") return checkCommand(ti.command || "", input);
-    if (EDIT_TOOLS.includes(tool)) return checkEdit(root, tool, ti);
+    if (EDIT_TOOLS.includes(tool)) {
+      // レビューの判定は、実装を書いた本人（進行役・implement の担当）には書かせない。
+      if (/(^|[\\/])ai-review\.md$/i.test(ti.file_path || "")) {
+        if (!/(^|:)review$/.test(input.agent_type || "")) deny("ai-review.md は、レビューする AI（ai-dev:review）だけが書けます。");
+        return;
+      }
+      // 設計の確認は、作った本人（進行役・plan の担当）には書かせない。
+      if (/(^|[\\/])design-check\.md$/i.test(ti.file_path || "")) {
+        if (!/design-check/.test(input.agent_type || "")) deny("design-check.md は、設計を確認する AI（ai-dev:design-check）だけが書けます。");
+        return;
+      }
+      return checkEdit(root, tool, ti);
+    }
   } catch (err) {
     failClosed(root, err);
   }
@@ -48,7 +61,8 @@ function failClosed(root, err) {
 function checkApprovalQuestion(root, input, ti) {
   const rewinds = (ti.questions || []).filter((q) => REWIND_MARK.test(q.question || ""));
   const marked = (ti.questions || []).filter((q) => APPROVE_MARK.test(q.question || ""));
-  if (rewinds.length + marked.length === 0) return;
+  const retries = (ti.questions || []).filter((q) => RETRY_MARK.test(q.question || ""));
+  if (rewinds.length + marked.length + retries.length === 0) return;
   if (ti.answers && Object.keys(ti.answers).length > 0) {
     deny("承認の質問に、答え（answers）が最初から入っています。answers は空のまま、人に選んでもらってください。");
   }
@@ -79,6 +93,11 @@ function checkApprovalQuestion(root, input, ti) {
     }
     // 後で確かめる: 承認の直前に、成果物の LOCK の範囲をもう一度比べる（Bash で書き換えられた場合への対策）。
     const file = c.PHASE_FILES[phase];
+    if (phase === "spec" && !f.approved.includes("requirements")) {
+      const req = path.join(root, "specs", id, "requirements.md");
+      const r = fs.existsSync(req) ? lockResult(root, id, "requirements.md", fs.readFileSync(req, "utf8")) : { ok: true };
+      if (!r.ok) deny(`specs/${id}/requirements.md: ${r.reason}`);
+    }
     if (file) {
       const doc = path.join(root, "specs", id, file);
       if (!fs.existsSync(doc)) deny(`成果物 specs/${id}/${file} がありません。`);
@@ -120,11 +139,14 @@ function checkDesignApproval(root, id, f) {
 }
 
 // サブエージェントが使ってよい state.js の命令は、見るだけのもの（show・trace）。
-const STATE_WRITE = /state\.js["']?\s+(new|start|note|switch|rewind|amend|design)\b/;
+const STATE_WRITE = /state\.js["']?\s+(new|start|note|switch|rewind|amend|design|advance|risk|fix|pr)\b/;
 
 function checkCommand(cmd, input) {
   if (/\.ai-dev[\\/]+state\.json/i.test(cmd)) {
     deny("state.json を直接さわらないでください。scripts/state.js を使ってください（承認はフックだけが記録します）。");
+  }
+  if (/(design-check|ai-review)\.md/i.test(cmd) && /(>|\btee\b|\bsed\b|\bcp\b|\bmv\b|\btouch\b|Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|writeFile)/i.test(cmd)) {
+    deny("design-check.md と ai-review.md は、確認する AI だけが書けます。");
   }
   if (input.agent_id && STATE_WRITE.test(cmd)) deny("状態を変える state.js の命令は、/dev（進行役）だけが使えます。");
   if (/\.ai-dev[\\/]+templates/i.test(cmd) && /(>|rm |del |mv |cp |sed |Set-Content|Out-File|Remove-Item|Move-Item|Copy-Item)/i.test(cmd)) {
@@ -158,7 +180,9 @@ function checkEdit(root, tool, ti) {
   if (f.approved.includes(info.phase)) {
     deny(`specs/${info.featureId}/${c.PHASE_FILES[info.phase]} は承認済みなので凍結されています。直すには、人が「差し戻し」を選ぶ必要があります。`);
   }
-  if (f.phase !== info.phase || f.status !== "in_progress") {
+  // 要件定義は、spec を承認するまで直せる（まとめて承認するため）。
+  const stillOpen = info.phase === "requirements" && f.phase === "spec" && f.status !== "paused";
+  if (!stillOpen && (f.phase !== info.phase || f.status !== "in_progress")) {
     deny(`今は ${c.PHASE_LABELS[f.phase]} の工程（${c.statusLabel(f.status)}）です。${c.PHASE_LABELS[info.phase]} の成果物はまだ書けません。`);
   }
   const after = simulate(tool, abs, ti);
@@ -195,6 +219,7 @@ function checkTddEdit(root, abs) {
   if (!f || f.phase !== "implement" || f.status !== "in_progress" || !f.tdd) return;
   const id = tdd.activeTask(f);
   if (!id) deny("実装の工程では、タスクを始めてからコードを書きます。node tdd.js status で着手できるタスクを確かめ、node tdd.js start <タスクID> で始めてください。");
+  if (f.tdd[id].stuck) deny(`${id} は3回続けて失敗したので止まっています。[retry:${c.featureNumber(state.current)}] の質問で、人に聞いてください。`);
   const step = f.tdd[id].step;
   const task = tdd.allTasks(root, state.current, f).find((t) => t.id === id);
   const isTest = tdd.isTestFile(rel, task ? task.testFiles : []);
