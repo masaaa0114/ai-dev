@@ -6,6 +6,7 @@ const { spawnSync } = require("child_process");
 const c = require("./common");
 const trace = require("./trace");
 const tdd = require("./tdd");
+const verdict = require("./verdict");
 
 const AUTO = "自動テスト";
 const MANUAL = "人が確認";
@@ -220,6 +221,20 @@ function checkFresh(root, f) {
   return { ok: true };
 }
 
+// 別の AI がレビューしたか。判定のファイルは、レビュー担当の AI だけが書ける（pre-tool.js）。
+// 「確かめたコミット」のあとでコードが変わっていたら、古い判定として扱う。
+function aiReviewBlocker(root, id, f) {
+  const file = path.join(root, "specs", id, "ai-review.md");
+  if (!fs.existsSync(file)) return "別の AI のレビューがありません（ai-dev:review を呼んでください）。";
+  if (!verdict.trusted(root, id, f, "ai-review.md")) return "ai-review.md が、レビューする AI の書いた内容ではありません（ai-dev:review を呼び直してください。判定は編集ツールで書きます）。";
+  const text = fs.readFileSync(file, "utf8");
+  if (!/^判定[:：]\s*合格\s*$/m.test(text)) return "別の AI のレビューが合格していません（review.md の指摘を直してください）。";
+  const m = text.match(/^コミット[:：]\s*([0-9a-f]{7,40})\s*$/m);
+  const d = m && git(root, "diff", "--name-only", `${m[1]}..HEAD`, "--", ".", ":(exclude)specs", ":(exclude).ai-dev");
+  if (!d || d.status !== 0 || d.stdout.trim()) return "別の AI のレビューのあとに、コードが変わっています（ai-dev:review を呼び直してください）。";
+  return null;
+}
+
 // レビュー・受け入れの「承認」を記録してよいか。問題があっても質問は出せる（人が「差し戻し」を選べるように）が、「承認」だけは記録しない。
 function approvalBlocker(root, id, f, phase) {
   const fresh = checkFresh(root, f);
@@ -235,6 +250,8 @@ function approvalBlocker(root, id, f, phase) {
   if (phase === "review") {
     const open = listFindings(root, id).filter((x) => x.severity === "blocker" && unresolved(x));
     if (open.length) return `未解決の blocker があるため「承認」は記録できません: ${open.map((x) => x.id).join("・")}。直して「解決済み」にするか、「差し戻し」を選んでください。`;
+    const why = aiReviewBlocker(root, id, f);
+    if (why) return why;
   }
   return null;
 }
