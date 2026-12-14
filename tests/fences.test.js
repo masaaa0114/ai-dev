@@ -431,3 +431,32 @@ test("コミット: ファイル名を書かなくても、秘密のファイル
   fs.writeFileSync(path.join(root, ".gitignore"), ".env\n");
   assert.equal(denied(root, "git add -A && git commit -m x"), false);
 });
+
+test("main へのマージ: git merge 以外の入れ方も止める", () => {
+  const root = project();
+  spawnSync("git", ["switch", "-q", "-c", "work"], { cwd: root });
+  for (const cmd of [
+    "git fetch . work:main",
+    "git fetch . +work:refs/heads/main",
+    "git fetch origin feature/x:main",
+    "git pull . work:master",
+    "git switch -C main work",
+    "git checkout -B main",
+    "git branch -M work main",
+    "gh api -X PUT repos/a/b/pulls/1/merge",
+    "gh api repos/a/b/merges -f base=main -f head=work",
+  ]) assert.equal(denied(root, cmd), true, cmd);
+  for (const cmd of [
+    "git fetch origin",
+    "git fetch origin main:main",
+    "git fetch origin main:refs/remotes/origin/main",
+    "git pull origin feature/x",
+    "git cherry-pick abc123",
+    "git switch -C work2",
+    "git switch main",
+    "gh api repos/a/b/pulls/1",
+  ]) assert.equal(denied(root, cmd), false, cmd);
+  spawnSync("git", ["switch", "-q", "-C", "main"], { cwd: root });
+  for (const cmd of ["git pull origin feature/x", "git cherry-pick abc123", "git pull . work"]) assert.equal(denied(root, cmd), true, cmd);
+  for (const cmd of ["git pull", "git pull origin main"]) assert.equal(denied(root, cmd), false, cmd);
+});

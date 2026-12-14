@@ -169,9 +169,35 @@ const COMMAND_FENCES = [
   },
 ];
 
-// git merge は、main（master）の上で行うときだけ止める。
+// fetch・pull の「元:main」の形は、切り替えずに main を動かせる。
+// リモートの main を手元の main に取り込むだけ（origin main:main）は止めない。
+function refspecIntoMain(cmd) {
+  for (const m of cmd.matchAll(new RegExp(GIT + String.raw`(?:fetch|pull)(?![\w-])([^;&|\n]*)`, "gi"))) {
+    const args = m[1].split(/\s+/).map((a) => a.replace(/["']/g, "")).filter((a) => a && !a.startsWith("-"));
+    for (const a of args.slice(1)) {
+      const r = a.match(/^\+?([^:]*):(?:refs\/heads\/|heads\/)?(?:main|master)$/);
+      if (r && (args[0] === "." || !/^(refs\/heads\/)?(main|master)$/.test(r[1]))) return true;
+    }
+  }
+  return false;
+}
+
+// main を作り直す書き方と、GitHub の API でのマージ。
+function otherWaysIntoMain(cmd) {
+  if (refspecIntoMain(cmd)) return true;
+  if (gitSub("(switch|checkout)", String.raw`[^;&|\n]*\s(-C|-B|--force-create)\s+["']?(main|master)(?![\w./-])`, "").test(cmd)) return true;
+  if (gitSub("branch", String.raw`[^;&|\n]*\s(-M|-C)\s[^;&|\n]*\b(main|master)(?![\w./-])`, "").test(cmd)) return true;
+  return /\bgh(\.exe)?\s+api\b[^;&|\n]*(pulls\/[^\s/]+\/merge\b|\/merges\b|mergePullRequest)/i.test(cmd);
+}
+
+// git merge などは、main（master）の上で行うときだけ止める。
 function mergeIntoMain(cmd, projectDir) {
-  if (!gitSub("merge").test(cmd)) return false;
+  if (otherWaysIntoMain(cmd)) return true;
+  // pull は、main 以外のブランチを指定すると、そのブランチのマージになる。
+  const pullsOther = [...cmd.matchAll(new RegExp(GIT + String.raw`pull(?![\w-])([^;&|\n]*)`, "gi"))].some((m) =>
+    m[1].split(/\s+/).filter((a) => a && !a.startsWith("-")).slice(1).some((a) => !/^["']?(main|master)["']?$/.test(a)),
+  );
+  if (!pullsOther && !gitSub("(merge|cherry-pick)").test(cmd)) return false;
   if (gitSub("(checkout|switch)", String.raw`\s+(main|master)\b`).test(cmd)) return true;
   const r = spawnSync("git", ["branch", "--show-current"], { cwd: projectDir, encoding: "utf8", timeout: 5000 });
   // 今のブランチが分からないときは、止める側に倒す。
