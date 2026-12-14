@@ -23,7 +23,7 @@ description: ai-dev の UI設計の流れ（進行役）。UI を持つ機能の
 改名前に始めた機能は、`design.md`・`design/` のままです（`ui start` がそのファイルを使います）。その場合は、この説明の `ui.md`・`ui/` を読み替え、サブエージェントにも実際のパスを伝えます。
 
 1. `node "<scripts>/state.js" show` で、作業中の機能と、その機能の工程の状態を確かめる。機能がなければ、人に `/ai-dev:dev` で機能を作ってもらう。そのうえで `node "<scripts>/state.js" ui start` を実行する（`ui.md` と `ui/` フォルダができ、ui が「作業中」になる。中断していたときは再開になる）。
-2. `specs/<機能ID>/request.md` と `requirements.md`、あれば `spec.md` を読む。**requirements が承認済みで、今の工程が spec であること**は条件です（満たさないと `ui start` が失敗する。REQ に対応する部品を決めるため）。
+2. `specs/<機能ID>/request.md` と `requirements.md`、あれば `spec.md` を読む。**requirements の工程を `state.js advance` で終え、今の工程が spec であること**は、新しく始めるときの条件です（満たさないと `ui start` が失敗する。REQ に対応する部品を決めるため）。requirements は人の承認なしで終わっていて、spec の承認まで凍結されていないので、UI設計の途中で要件の食い違いに気づいたら、直さずに人に伝え、`/ai-dev:dev` の spec の工程で直す。中断していた UI設計（レビュー・受け入れからの差し戻しで再オープンしたものも含む）は、今の工程に関係なく `ui start` で再開できる。
 3. この機能に画面があるか確かめる。画面がない機能（CLI、API だけ）なら、`ui.md` の各章を「該当なし（理由）」にして承認の質問に進んでよい。
 
 ## 3. サブエージェントを呼ぶ前に
@@ -65,8 +65,8 @@ description: ai-dev の UI設計の流れ（進行役）。UI を持つ機能の
 - **承認**: フックが記録した結果（`[ai-dev] ...`）に従う。ui.md とモックは凍結される。`git add specs/<機能ID>` → `git commit -m "approve(<番号>): ui"`。`ui.md` §0 の状態欄は人が読むための表示なので、承認のコミットの前に `承認済み` に書き換える必要はない（凍結後は書けない）。状態は `state.js show` の表示を正とする。dev の流れ（spec 以降）に進めてよいと伝える。
 - **修正**: 何を直すかを聞き、4.3 に戻る。
 - **差し戻し**: 状態は作業中のまま。4.2（案出し）に戻る。理由と没案を決定ログに書く。
-- **一時中断**: フックが ui を `paused`（中断）にする。やったこと・次にやること・未解決の質問を決定ログに1行で残して止める。再開は `state.js ui start`。
+- **一時中断**: フックが ui を `paused`（中断）にする。やったこと・次にやること・未解決の質問を決定ログに1行で残して止める。再開は `state.js ui start`（再オープンした UI設計を中断したときも同じ）。
 
 ## 6. dev の流れとのつながり
-承認済みの UI設計があると、spec 以降の工程がゲートで守られる（UI設計が未承認の間は、spec の承認の質問と `state.js start` が止まる）。spec・plan・tasks・implement・review のサブエージェントには、引き続き「`specs/<機能ID>/ui.md` と `ui/mock.html` を読むこと」をプロンプトに添える。
+承認済みの UI設計があると、spec 以降の工程がゲートで守られる（UI設計が未承認の間は、spec の承認の質問・`state.js start`・`state.js advance` が止まる）。spec・plan・tasks・implement・review のサブエージェントには、引き続き「`specs/<機能ID>/ui.md` と `ui/mock.html` を読むこと」をプロンプトに添える。
 レビュー・受け入れから `ui` を戻り先に選ぶと、UI設計が再オープンされる（ほかの承認は取り消されないが、再承認まで他の承認が止まる）。そのときは、この流れの 4.3（直す）から進め、決定ログに理由を書く。

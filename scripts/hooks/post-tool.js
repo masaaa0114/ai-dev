@@ -63,10 +63,9 @@ function apply(root, state, num, phase, answer) {
   if (!f) return `[ai-dev] 機能 ${num} が見つからないため、記録しませんでした。`;
   if (phase === "ui" || phase === "design") return applyUi(root, id, f, answer);
   const decision = classify(answer);
-  f.history.push({ at: new Date().toISOString(), phase, decision, answer });
   const label = c.PHASE_LABELS[phase];
-  delete f.rewind_pending;
 
+  // 「承認」を記録できないときは、履歴にも残さず、状態（rewind_pending など）も変えない。
   if (decision === "approve" && phase === "implement") {
     const left = Object.keys(f.tdd || {}).filter((t) => f.tdd[t].step !== "done");
     if (left.length || !f.tdd || Object.keys(f.tdd).length === 0) {
@@ -77,6 +76,13 @@ function apply(root, state, num, phase, answer) {
     const why = require("../lib/review").approvalBlocker(root, id, f, phase);
     if (why) return `[ai-dev] ${id}: ${why}`;
   }
+  if (decision === "approve" && phase === "plan") {
+    const why = verdict.planBlocker(root, id, f);
+    if (why) return `[ai-dev] ${id}: 実装計画の「承認」は記録できません: ${why}`;
+  }
+  // ここから先は、答えを記録する。
+  f.history.push({ at: new Date().toISOString(), phase, decision, answer });
+  delete f.rewind_pending;
   if (decision === "approve") {
     // spec の承認は、要件定義もまとめて承認する。
     if (phase === "spec" && !f.approved.includes("requirements")) f.approved.push("requirements");
@@ -181,7 +187,7 @@ function applyRewind(root, state, num, answer) {
   }
   const next =
     target === "implement"
-      ? "指摘を直す修正タスクは node tdd.js add-fix で足し、red → green → refactor で直します。"
+      ? '指摘ごとに node tdd.js add-fix --title "…" --ac <AC> --prevent "<同じ失敗を防ぐ仕組み>" で修正タスクを足し、red → green → refactor で直します。'
       : "その工程以降の承認を取り消し、凍結を解きました。理由と没案を、戻った工程の成果物の決定ログに書いてください。";
   return `[ai-dev] ${id} の戻り先を ${c.PHASE_LABELS[target]} として記録しました。${next}`;
 }

@@ -9,6 +9,7 @@ const { render, checkLock, toLf } = require("../lib/lock");
 const trace = require("../lib/trace");
 const tdd = require("../lib/tdd");
 const review = require("../lib/review");
+const verdict = require("../lib/verdict");
 const { readInput, deny, logError } = require("../lib/hookio");
 const fences = require("../lib/fences");
 
@@ -81,6 +82,8 @@ function checkApprovalQuestion(root, input, ti) {
     const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
     const f = id && state.features[id];
     if (!f) deny(`機能 ${num} は state.json にありません。`);
+    // 差し戻しの直後は、戻り先を決めるまで承認を求めない（実装の「承認」で差し戻しを飛ばせないように）。
+    if (f.rewind_pending) deny(`${id} は差し戻しの直後です。先に戻り先を人に聞いてください（[rewind:${num}] の質問）。`);
     if (phase === "ui" || phase === "design") {
       checkUiApproval(root, id, f);
       continue;
@@ -109,9 +112,12 @@ function checkApprovalQuestion(root, input, ti) {
     if (t && t.errors.length) {
       deny(`トレースに問題が ${t.errors.length}件あります。直してから承認を求めてください（state.js trace で確かめられます）。\n- ${t.errors.join("\n- ")}`);
     }
-    if (phase === "review") {
-      // 機械チェックの問題や未解決の blocker があっても質問は出せる（「差し戻し」を選べるように）。「承認」だけは post-tool.js が記録しない。
+    // 高リスクの実装計画: 別の AI の確認（plan-verdict.md）が、確認役の書いたもので、今の plan.md に対して合格していなければ、承認を求められない。
+    if (phase === "plan") {
+      const why = verdict.planBlocker(root, id, f);
+      if (why) deny(why);
     }
+    // review: 機械チェックの問題や未解決の blocker があっても質問は出せる（「差し戻し」を選べるように）。「承認」だけは post-tool.js が記録しない。
     if (phase === "acceptance") {
       if (!fs.existsSync(path.join(root, "specs", id, "acceptance.md"))) deny("acceptance.md がありません。state.js start で受け入れの工程を始め直してください。");
     }
@@ -228,7 +234,7 @@ function checkTddEdit(root, abs) {
     deny(`${id} は red の段階です。今はテストだけを書きます（${rel} は製品コードです）。テストが失敗することを node tdd.js red で確かめてから、green で製品コードを書きます。`);
   }
   if (step !== "red" && isTest) {
-    deny(`${id} は ${step} の段階です。テスト（${rel}）は書き換えられません。テストを直す必要があるなら、green の段階で node tdd.js back --reason "…" を使って red に戻ってください。`);
+    deny(`${id} は ${step} の段階です。テスト（${rel}）は書き換えられません。テストを直す必要があるなら、green・refactor の段階で node tdd.js back --reason "…" を使って red に戻ってください。`);
   }
 }
 

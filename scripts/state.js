@@ -9,9 +9,14 @@
 //   node state.js switch <機能ID>      作業する機能を切り替える
 //   node state.js rewind <工程|ui> --reason X   人が「差し戻し」を選んだ直後に、戻り先の工程を指定して戻す
 //   node state.js amend <対象ID> --note X --reason Y   承認済みの上流（AC など）への後からの差分を amendments.md に記録する
-//   node state.js ui start             UI設計の流れを始める（または中断から再開する）。requirements の承認後、spec の前にだけ使える
+//   node state.js ui start             UI設計の流れを始める（requirements を advance で終え、今の工程が spec のときだけ）。
+//                                      中断していた UI設計（差し戻しで再オープンしたものも含む）の再開は、どの工程でもできる
 //   node state.js verify <ID> pass|fail [--reason 理由]   （受け入れの工程）人が確認する AC・画面確認の項目の結果を記録し、acceptance.md に反映する
 //   node state.js trace                今の工程の時点でトレースを確かめ、specs/<機能ID>/trace.md を作る（問題があれば終了コード 1）
+//   node state.js advance              人の承認がいらない工程（requirements・低リスクの plan・tasks・implement・低リスクの review）を、機械の確認が通れば次へ進める
+//   node state.js risk [high --reason X]   今の変更のリスク（高・低）を表示する。high で上げられる（下げられない）
+//   node state.js fix                  レビューで不合格のとき、人を待たずに実装へ戻る（3回まで）
+//   node state.js pr                   受け入れの承認のあと、PR の説明（specs/<機能ID>/pr.md）を作る
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
@@ -132,7 +137,9 @@ function cmdUi(root, args) {
   const state = c.loadState(root);
   const f = currentFeature(root, state);
   if (f.ui && f.ui.status === "approved") fail("UI設計はすでに承認済みです。直すには、人が差し戻しで ui を戻り先に選ぶ必要があります。");
-  if (f.phase !== "spec") fail("UI設計は spec の承認の前（今の工程が spec のとき）にだけ始められます。");
+  // 新しく始められるのは spec の工程（requirements を advance で終えたあと、spec の承認の前）だけ。
+  // すでに始まっている UI設計（中断中、または差し戻しで再開したもの）は、どの工程でも再開できる（再開できないと、ほかの承認も止まったまま詰む）。
+  if (!f.ui && f.phase !== "spec") fail("UI設計は、requirements を終えて今の工程が spec のとき（spec の承認の前）にだけ始められます。");
   const id = state.current;
   const tplDir = c.paths(root).templates;
   const name = c.featureFile(root, id, "ui.md");
@@ -272,6 +279,7 @@ function cmdAdvance(root) {
   const id = state.current;
   const phase = f.phase;
   if (f.status !== "in_progress") fail("作業中の工程ではありません（state.js start）。");
+  if (f.rewind_pending) fail("差し戻しの直後です。先に戻り先を人に聞いてください（[rewind:<番号>] の質問）。");
   if (!["requirements", "plan", "tasks", "implement", "review"].includes(phase)) fail(`${c.PHASE_LABELS[phase]} は、人の承認が必要です。`);
   if (c.uiPending(f)) fail("UI設計が未承認です。");
   const file = c.PHASE_FILES[phase];
@@ -291,13 +299,8 @@ function cmdAdvance(root) {
     if (!f.tdd || !Object.keys(f.tdd).length || left.length) fail(`終わっていないタスクがあります: ${left.join("・") || "記録なし"}`);
   }
   if (phase === "plan") {
-    const name = c.featureFile(root, id, "plan-verdict.md");
-    const check = path.join(root, "specs", id, name);
-    if (!fs.existsSync(check) || fs.statSync(check).mtimeMs < fs.statSync(path.join(root, "specs", id, "plan.md")).mtimeMs) {
-      fail("別の AI の実装計画の確認がありません（ai-dev:plan-check を呼んでください。plan.md を直したら呼び直します）。");
-    }
-    if (!verdict.trusted(root, id, f, name)) fail(`${name} が、実装計画を確認する AI の書いた内容ではありません（ai-dev:plan-check を呼び直してください）。`);
-    if (!/^判定[:：]\s*合格\s*$/m.test(fs.readFileSync(check, "utf8"))) fail(`実装計画の確認が合格していません（${name} の指摘を直してください）。`);
+    const why = verdict.planBlocker(root, id, f);
+    if (why) fail(why);
   }
   if (phase === "review") {
     const why = review.approvalBlocker(root, id, f, "review");
@@ -345,7 +348,7 @@ function cmdFix(root) {
   f.phase = "implement";
   delete f.review_check;
   c.saveState(root, state);
-  console.log(`[ai-dev] 実装に戻りました（${f.fix_rounds}/3回目）。tdd.js add-fix で修正タスクを足してください。`);
+  console.log(`[ai-dev] 実装に戻りました（${f.fix_rounds}/3回目）。指摘ごとに tdd.js add-fix --title "…" --ac <AC> --prevent "<同じ失敗を防ぐ仕組み>" で修正タスクを足してください。`);
 }
 
 // PR の説明を作る。push は人、そのあと AI が gh pr create、マージは人。
@@ -359,17 +362,28 @@ function cmdPr(root) {
     return fs.existsSync(p) ? fs.readFileSync(p, "utf8") : "";
   };
   const r = risk.assess(root, id, f, "review");
+  const d = risk.diffSinceMain(root);
+  const uiDoc = read(c.featureFile(root, id, "ui.md"));
+  const dsg = [...new Set(uiDoc.match(new RegExp(`${c.featureNumber(id)}-DSG-\\d+`, "g")) || [])];
+  const focus = r.level === "high" ? r.reasons.slice(0, 3) : [];
   const body = [
     `## 何のためか`, trace.editBlock(read("request.md"), "want").trim() || "（要望書を参照）", "",
-    `仕様: specs/${id}/spec.md`, "",
+    `仕様: specs/${id}/requirements.md・specs/${id}/spec.md`, "",
+    "## 変えた画面と項目",
+    ...(dsg.length ? [`画面の部品（${c.featureFile(root, id, "ui.md")}）: ${dsg.join("・")}`] : ["画面の部品: なし（UI設計を使っていない）"]),
+    "変えたファイル:",
+    ...(d && d.files.length ? d.files.map((x) => `- ${x}`) : ["- （調べられませんでした）"]), "",
+    "## 画面の写真", "<!-- 人が貼る（画面がない変更なら「なし」と書く） -->", "",
     `## リスク: ${r.level === "high" ? "高" : "低"}`, ...r.reasons.map((x) => `- ${x}`), "",
-    "## 確認の結果", read("acceptance.md") || "（acceptance.md なし）", "",
+    "## 人に見てほしいところ（3つまで）",
+    ...(focus.length ? focus.map((x) => `- ${x}`) : ["<!-- 進行役が、人に見てほしいところを3つまで書く -->"]), "",
+    "## テストと確認の結果", read("acceptance.md") || "（acceptance.md なし）", "",
     "## 元に戻す方法", "このPRを取り消すコミットを足す（revert）。", "",
-    "AI（Claude Code）が作成しました。",
+    "## 使った AI", "Claude Code（ai-dev プラグイン）。工程ごとのモデルは .ai-dev/config.json の profiles のとおり。",
   ].join("\n");
   const dest = path.join(root, "specs", id, "pr.md");
   fs.writeFileSync(dest, body + "\n");
-  console.log(`[ai-dev] PR の説明を specs/${id}/pr.md に作りました。コミットして、人に push してもらってから:\ngh pr create --title "${id}" --body-file specs/${id}/pr.md`);
+  console.log(`[ai-dev] PR の説明を specs/${id}/pr.md に作りました。「画面の写真」と「人に見てほしいところ」の欄を埋めてからコミットして、人に push してもらってから:\ngh pr create --title "${id}" --body-file specs/${id}/pr.md`);
 }
 
 function cmdShow(root) {

@@ -12,7 +12,8 @@ const PHASE_FILES = {
   tasks: "tasks.md",
   review: "review.md",
 };
-// 今の版で作ってある工程。ほかの工程は start で止める。
+// state.js start で始められる工程（今はすべての工程）。工程を足すときに、作り終えるまで start を止めるための一覧。
+// 人の承認がいるか（advance で進むか）は、ここではなく state.js の cmdAdvance と skills/dev/SKILL.md §1.2 で決まる。
 const IMPLEMENTED = ["request", "requirements", "spec", "plan", "tasks", "implement", "review", "acceptance"];
 
 const PHASE_LABELS = {

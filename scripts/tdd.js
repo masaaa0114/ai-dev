@@ -9,8 +9,10 @@
 //   node tdd.js refactor             refactor を検証する: テスト（と lint）が通ること → タスク完了
 //   node tdd.js reset-base --reason 理由   back の直後だけ、製品コードの基準を今の状態に取り直す
 //   node tdd.js back --reason 理由   green・refactor から red に戻る（テストの書き方が悪かったとき）
-//   node tdd.js add-fix --title X --ac <AC ID> [--spec <SPEC ID>] [--finding <指摘ID>] [--test <テストのファイル>]
+//   node tdd.js add-fix --title X --ac <AC ID> --prevent Y [--spec <SPEC ID>] [--finding <指摘ID>] [--test <テストのファイル>]
 //                                    レビューの指摘を直す修正タスク（<番号>-F-xx）を足す。直し方も red → green → refactor
+//                                    --prevent（必須）: 同じ失敗を防ぐ仕組み（足すテスト・自動の確認・決まりの一文）
+//                                    --fix-of で作った機能では、元の機能の AC も --ac に指定できる
 //
 // 検証に通ると、その段階をコミットする（red(…): / green(…): / refactor(…): ）。
 const fs = require("fs");
@@ -211,7 +213,7 @@ function testsUnchanged(ctx, entry, task) {
   const now = snap(ctx, task);
   const diff = tdd.changed(entry.tests, now.tests);
   if (diff.length) {
-    fail(`テストが red のときから変わっています。green・refactor の間はテストを書き換えられません。\n- ${diff.join("\n- ")}\nテストを直す必要があるなら、green の段階で node tdd.js back --reason "…" で red に戻ってください。`);
+    fail(`テストが red のときから変わっています。green・refactor の間はテストを書き換えられません。\n- ${diff.join("\n- ")}\nテストを直す必要があるなら、green・refactor の段階で node tdd.js back --reason "…" で red に戻ってください。`);
   }
 }
 
@@ -313,9 +315,11 @@ function cmdAddFix(ctx, args) {
   if (/Program Files[\\/]Git/i.test(opt.title)) fail('--title に、Git Bash がパスと勘違いして変換した文字（"C:/Program Files/Git/…"）が入っています。先頭が / の語（例 /assets）を含むときは、MSYS_NO_PATHCONV=1 を付けて実行するか、PowerShell で実行してください。');
   if (!opt.prevent) fail("--prevent（同じ失敗を防ぐ仕組み: 足すテスト・自動の確認・決まりの一文）が必要です。");
   if (opt.ac.length === 0 && opt.spec.length === 0) fail("--ac か --spec（どの AC・SPEC に関わる修正か）が必要です。");
-  const known = new Set(review.listAcs(ctx.root, ctx.state.current).map((a) => a.id));
+  // 自分の requirements.md の AC と、--fix-of で作った機能なら元の機能の AC を受け付ける（トレースも他の機能の ID はリンク切れにしない）。
+  const parent = ctx.f.fix_of;
+  const known = new Set([ctx.state.current, parent].filter(Boolean).flatMap((fid) => review.listAcs(ctx.root, fid).map((a) => a.id)));
   const bad = opt.ac.filter((a) => !known.has(a));
-  if (bad.length) fail(`requirements.md にない AC です: ${bad.join("・")}`);
+  if (bad.length) fail(`requirements.md にない AC です: ${bad.join("・")}${parent ? `（${ctx.state.current} と修正元 ${parent} の requirements.md を見ました）` : ""}`);
   mustTestCommand(ctx);
   const n = Math.max(0, ...Object.keys(ctx.f.tdd).filter((k) => ctx.f.tdd[k].fix).map((k) => Number(k.split("-F-")[1])));
   const id = `${c.featureNumber(ctx.state.current)}-F-${String(n + 1).padStart(2, "0")}`;
@@ -335,4 +339,4 @@ else if (cmd === "back") cmdBack(ctx, args);
 else if (cmd === "reset-base") cmdResetBase(ctx, args);
 else if (cmd === "rebase") fail('tdd.js rebase は reset-base に改名しました（git rebase とは別の操作です）: node tdd.js reset-base --reason "…"');
 else if (cmd === "add-fix") cmdAddFix(ctx, args);
-else fail("使い方: tdd.js status | start <タスクID> | red [--waive 理由] | green | refactor | back --reason 理由 | reset-base --reason 理由 | add-fix --title X --ac <AC ID>");
+else fail("使い方: tdd.js status | start <タスクID> | red [--waive 理由] | green | refactor | back --reason 理由 | reset-base --reason 理由 | add-fix --title X --ac <AC ID> --prevent Y");

@@ -4,12 +4,18 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const c = require("./common");
 
-// ファイル名 → 書いてよいエージェント。
+// ファイル名 → 書いてよいエージェント（改名前の名前も読む）。
 const WRITERS = {
   "plan-verdict.md": /(^|:)plan-check$/,
+  "design-check.md": /(^|:)plan-check$/,
   "review-verdict.md": /(^|:)review$/,
+  "ai-review.md": /(^|:)review$/,
 };
+// 判定が何を確かめたものか。判定を書いた時点の、この成果物の中身を覚えておき、あとで変わっていたら古い判定とみなす。
+// （レビューの判定は、中に書かれた「コミット: <SHA>」でコードの鮮度を確かめる。lib/review.js）
+const BASIS = { "plan-verdict.md": "plan.md", "design-check.md": "plan.md" };
 
 function hash(file) {
   return crypto.createHash("sha256").update(fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n")).digest("hex");
@@ -24,6 +30,10 @@ function record(root, state, filePath, agentType) {
   const name = m && m[2].toLowerCase();
   if (!f || !WRITERS[name] || !WRITERS[name].test(agentType || "") || !fs.existsSync(abs)) return false;
   f.verdicts = { ...(f.verdicts || {}), [name]: hash(abs) };
+  if (BASIS[name]) {
+    const basis = path.join(root, "specs", m[1], BASIS[name]);
+    f.verdict_basis = { ...(f.verdict_basis || {}), [name]: fs.existsSync(basis) ? hash(basis) : null };
+  }
   return true;
 }
 
@@ -32,4 +42,17 @@ function trusted(root, id, f, name) {
   return fs.existsSync(file) && !!(f.verdicts && f.verdicts[name] === hash(file));
 }
 
-module.exports = { record, trusted };
+// 実装計画を次へ進めてよいか（state.js advance と、高リスクの plan の承認の質問で使う）。よければ null、だめなら理由。
+function planBlocker(root, id, f) {
+  const name = c.featureFile(root, id, "plan-verdict.md");
+  const file = path.join(root, "specs", id, name);
+  const plan = path.join(root, "specs", id, "plan.md");
+  if (!fs.existsSync(file)) return "別の AI の実装計画の確認がありません（ai-dev:plan-check を呼んでください）。";
+  if (!trusted(root, id, f, name)) return `${name} が、実装計画を確認する AI の書いた内容ではありません（ai-dev:plan-check を呼び直してください。判定は編集ツールで書きます）。`;
+  const basis = f.verdict_basis && f.verdict_basis[name];
+  if (!basis || !fs.existsSync(plan) || basis !== hash(plan)) return "実装計画の確認のあとに、plan.md が変わっています（ai-dev:plan-check を呼び直してください）。";
+  if (!/^判定[:：]\s*合格\s*$/m.test(fs.readFileSync(file, "utf8"))) return `実装計画の確認が合格していません（${name} の指摘を直して、ai-dev:plan-check を呼び直してください）。`;
+  return null;
+}
+
+module.exports = { record, trusted, planBlocker };

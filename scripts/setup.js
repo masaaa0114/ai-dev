@@ -40,6 +40,8 @@ function detect(root) {
     lint_command: "",
     coverage_min: 80,
     coverage_command: "",
+    // このアプリで高リスクとする場所（パスの一部。例: "src/billing/"）。決まった場所（認証・お金・DB の形など）は lib/risk.js が見る。
+    risk: { high_paths: [] },
     profiles: {
       stable: { label: "安定型", model: "sonnet", style: "答えのあるものを、正確さと再現性を重視して作る。推測で埋めず、根拠のある案を1つ出す。迷う点は人への質問に書く。" },
       exploratory: { label: "探索型", model: "opus", style: "答えのないものを、複数の案を出して比べる。案ごとに利点・欠点・没案の理由を示し、推奨を1つ添える。決めるのは人。" },

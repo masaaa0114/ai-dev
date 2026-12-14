@@ -196,6 +196,7 @@ function approveUntil(root, phase) {
   for (const p of ["request", "requirements", "spec", "plan", "tasks"]) {
     if (p !== "request") assert.equal(h.node(root, "state.js", ["start"]).code, 0, `${p} を始められる`);
     if (p === phase) return;
+    if (p === "plan") h.writeVerdict(root, "plan-verdict.md", "ai-dev:plan-check", "判定: 合格\n");
     assert.equal(h.ask(root, "001", p).denied, false, `${p} の承認を求められる`);
     h.answer(root, "001", p, "承認");
   }

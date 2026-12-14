@@ -90,6 +90,8 @@ function projectInImplement(extraRow = "") {
         ),
       );
     }
+    // 実装計画の承認には、確認役の AI の合格の判定が要る。
+    if (p === "plan") writeVerdict(root, "plan-verdict.md", "ai-dev:plan-check", "判定: 合格\n");
     answer(root, "001", p, "承認");
   }
   assert.equal(node(root, "state.js", ["start"]).code, 0);
