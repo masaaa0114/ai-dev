@@ -7,7 +7,7 @@
 //   node tdd.js red [--waive 理由]   red を検証する: テストが書かれ、実際に失敗していること → green へ（--waive: 既存の成果物を調べるだけで、最初から通ってよいタスク）
 //   node tdd.js green                green を検証する: テストが通ること（テストは書き換えていないこと）→ refactor へ
 //   node tdd.js refactor             refactor を検証する: テスト（と lint）が通ること → タスク完了
-//   node tdd.js rebase --reason 理由   back の直後だけ、製品コードの基準を今の状態に取り直す
+//   node tdd.js reset-base --reason 理由   back の直後だけ、製品コードの基準を今の状態に取り直す
 //   node tdd.js back --reason 理由   green・refactor から red に戻る（テストの書き方が悪かったとき）
 //   node tdd.js add-fix --title X --ac <AC ID> [--spec <SPEC ID>] [--finding <指摘ID>] [--test <テストのファイル>]
 //                                    レビューの指摘を直す修正タスク（<番号>-F-xx）を足す。直し方も red → green → refactor
@@ -284,17 +284,17 @@ function cmdBack(ctx, args) {
 
 // back の直後（red に戻って、まだテストを直していない間）だけ、製品コードの基準を今の状態に取り直す。
 // back 時点の製品コードが整形などで変わって red が進められなくなったときの出口。理由は記録に残る。
-function cmdRebase(ctx, args) {
+function cmdResetBase(ctx, args) {
   const i = args.indexOf("--reason");
   const reason = i >= 0 ? (args[i + 1] || "").trim() : "";
-  if (!reason) fail('理由が必要です: node tdd.js rebase --reason "なぜ基準を取り直すのか"');
+  if (!reason) fail('理由が必要です: node tdd.js reset-base --reason "なぜ基準を取り直すのか"');
   const { id, entry, task } = activeOrFail(ctx, "red");
-  const last = [...entry.history].reverse().find((h) => ["start", "red", "red-waived", "back", "rebase"].includes(h.event));
-  if (!last || !["back", "rebase"].includes(last.event)) fail("rebase は back で red に戻った直後だけ使えます（最初の red では製品コードを変えられません）。");
+  const last = [...entry.history].reverse().find((h) => ["start", "red", "red-waived", "back", "rebase", "reset-base"].includes(h.event));
+  if (!last || !["back", "rebase", "reset-base"].includes(last.event)) fail("reset-base は back で red に戻った直後だけ使えます（最初の red では製品コードを変えられません）。");
   const now = snap(ctx, task);
   const files = tdd.changed(entry.base.src, now.src);
   entry.base.src = now.src;
-  record(entry, "rebase", { reason, files });
+  record(entry, "reset-base", { reason, files });
   save(ctx);
   console.log(`[ai-dev] ${id} の製品コードの基準を取り直しました（理由: ${reason}）。変わったファイル: ${files.join("・") || "なし"}
 [ai-dev] 続けて node tdd.js red を実行してください。`);
@@ -332,6 +332,7 @@ else if (cmd === "red") cmdRed(ctx, args);
 else if (cmd === "green") cmdGreen(ctx);
 else if (cmd === "refactor") cmdRefactor(ctx);
 else if (cmd === "back") cmdBack(ctx, args);
-else if (cmd === "rebase") cmdRebase(ctx, args);
+else if (cmd === "reset-base") cmdResetBase(ctx, args);
+else if (cmd === "rebase") fail('tdd.js rebase は reset-base に改名しました（git rebase とは別の操作です）: node tdd.js reset-base --reason "…"');
 else if (cmd === "add-fix") cmdAddFix(ctx, args);
-else fail("使い方: tdd.js status | start <タスクID> | red [--waive 理由] | green | refactor | back --reason 理由 | rebase --reason 理由 | add-fix --title X --ac <AC ID>");
+else fail("使い方: tdd.js status | start <タスクID> | red [--waive 理由] | green | refactor | back --reason 理由 | reset-base --reason 理由 | add-fix --title X --ac <AC ID>");

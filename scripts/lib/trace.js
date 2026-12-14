@@ -11,19 +11,19 @@ const KINDS = {
   AC: { file: "requirements.md", block: "acceptance", phase: "requirements", label: "受け入れ条件" },
   SPEC: { file: "spec.md", block: "behaviors", phase: "spec", label: "振る舞い" },
   T: { file: "tasks.md", block: "tasks", phase: "tasks", label: "タスク" },
-  // design.md の ID は工程で絞らない（phase: null）。design.md があれば読む。
-  DSG: { file: "design.md", block: "layout", phase: null, label: "画面の部品" },
-  UX: { file: "design.md", block: "usability", phase: null, label: "使い勝手の基準" },
-  VC: { file: "design.md", block: "visual-checks", phase: null, label: "画面確認の項目" },
+  // ui.md の ID は工程で絞らない（phase: null）。ui.md があれば読む。
+  DSG: { file: "ui.md", block: "layout", phase: null, label: "画面の部品" },
+  UX: { file: "ui.md", block: "usability", phase: null, label: "使い勝手の基準" },
+  VC: { file: "ui.md", block: "visual-checks", phase: null, label: "画面確認の項目" },
 };
-const DESIGN_KINDS = ["DSG", "UX", "VC"];
+const UI_KINDS = ["DSG", "UX", "VC"];
 // ID を定義はしないが、リンク切れを確かめる表。
 const REF_BLOCKS = [
   { file: "plan.md", block: "files", phase: "plan", label: "作る・変えるファイルの表" },
   { file: "review.md", block: "findings", phase: "review", label: "指摘の表" },
 ];
 
-const TRACE_FILES = ["requirements.md", "spec.md", "plan.md", "tasks.md", "review.md", "design.md"];
+const TRACE_FILES = ["requirements.md", "spec.md", "plan.md", "tasks.md", "review.md", "ui.md"];
 const ID_ANY = /\b\d{3}-(?:REQ|AC|SPEC|T|DSG|UX|VC)-\d+(?:-\d+)?\b/g;
 const ID_FULL = /^(\d{3})-(REQ|AC|SPEC|T|DSG|UX|VC)-(\d+(?:-\d+)?)$/;
 const TAG = /\[(確定|推定|要確認)\]/;
@@ -105,14 +105,14 @@ function analyze(docs, upTo, num) {
   }
 
   // リンク切れ: 参照している ID が定義されていない。
-  // design.md の行が REQ・AC・SPEC を参照していて、まだ定義がないときは、spec の承認の前なら警告（対応づけは後になる）。
+  // ui.md の行が REQ・AC・SPEC を参照していて、まだ定義がないときは、spec の承認の前なら警告（対応づけは後になる）。
   const afterSpec = c.PHASES.indexOf(upTo) > c.PHASES.indexOf("spec");
   for (const it of items.values()) {
     for (const r of it.refs) {
       if (items.has(r)) continue;
       if (r.slice(0, 3) !== num) continue; // 他の機能の ID（例: 修正の機能が元の機能の DSG・AC を参照する）は、この機能のリンクではないので確かめない
       const msg = `リンク切れ: ${it.id} が参照している ${r} がありません`;
-      const soft = DESIGN_KINDS.includes(it.kind) && ["REQ", "AC", "SPEC"].includes(kindOf(r)) && !afterSpec;
+      const soft = UI_KINDS.includes(it.kind) && ["REQ", "AC", "SPEC"].includes(kindOf(r)) && !afterSpec;
       (soft ? warnings : errors).push(msg);
     }
   }
@@ -142,7 +142,7 @@ function analyze(docs, upTo, num) {
     if (cycle) errors.push(`タスクの順番が循環しています: ${cycle.join(" → ")}`);
   }
 
-  // design.md: 確かめる VC がない DSG・UX、SPEC につながっていない DSG（plan 以降）は警告。
+  // ui.md: 確かめる VC がない DSG・UX、SPEC につながっていない DSG（plan 以降）は警告。
   if (has("VC")) {
     for (const kind of ["DSG", "UX"]) {
       for (const it of all(kind)) if (referrers(it.id, "VC").length === 0) warnings.push(`孤立: ${it.id} を確かめる画面確認の項目（VC）がありません`);
@@ -201,10 +201,18 @@ function traceFeature(root, featureId, phase) {
   if (c.PHASES.indexOf(phase) < c.PHASES.indexOf("requirements")) return null;
   const docs = {};
   for (const f of TRACE_FILES) {
-    const p = path.join(root, "specs", featureId, f);
+    const p = path.join(root, "specs", featureId, c.featureFile(root, featureId, f));
     if (fs.existsSync(p)) docs[f] = fs.readFileSync(p, "utf8");
   }
-  return analyze(docs, phase, c.featureNumber(featureId));
+  const r = analyze(docs, phase, c.featureNumber(featureId));
+  // 改名前の機能（design.md）では、実際のファイル名で知らせる。
+  const uiName = c.featureFile(root, featureId, "ui.md");
+  if (uiName !== "ui.md") {
+    const fix = (xs) => xs.map((x) => x.split("ui.md").join(uiName));
+    r.errors = fix(r.errors);
+    r.warnings = fix(r.warnings);
+  }
+  return r;
 }
 
 function renderTraceMd(featureId, phase, result) {
@@ -227,7 +235,7 @@ function renderTraceMd(featureId, phase, result) {
   }
   const dsgs = all("DSG");
   if (dsgs.length) {
-    lines.push("", "## 画面（design）", "", "| DSG | 対象SPEC | 確かめる VC |", "| --- | --- | --- |");
+    lines.push("", "## 画面（ui）", "", "| DSG | 対象SPEC | 確かめる VC |", "| --- | --- | --- |");
     for (const d of dsgs) {
       const sp = d.refs.filter((r) => kindOf(r) === "SPEC");
       const vcs = all("VC").filter((v) => v.refs.includes(d.id)).map((v) => v.id);

@@ -35,13 +35,13 @@ async function main() {
     if (tool === "Bash" || tool === "PowerShell") return checkCommand(ti.command || "", input);
     if (EDIT_TOOLS.includes(tool)) {
       // レビューの判定は、実装を書いた本人（進行役・implement の担当）には書かせない。
-      if (/(^|[\\/])ai-review\.md$/i.test(ti.file_path || "")) {
-        if (!/(^|:)review$/.test(input.agent_type || "")) deny("ai-review.md は、レビューする AI（ai-dev:review）だけが書けます。");
+      if (/(^|[\\/])(review-verdict|ai-review)\.md$/i.test(ti.file_path || "")) {
+        if (!/(^|:)review$/.test(input.agent_type || "")) deny("review-verdict.md は、レビューする AI（ai-dev:review）だけが書けます。");
         return;
       }
-      // 設計の確認は、作った本人（進行役・plan の担当）には書かせない。
-      if (/(^|[\\/])design-check\.md$/i.test(ti.file_path || "")) {
-        if (!/design-check/.test(input.agent_type || "")) deny("design-check.md は、設計を確認する AI（ai-dev:design-check）だけが書けます。");
+      // 実装計画の確認は、作った本人（進行役・plan の担当）には書かせない。
+      if (/(^|[\\/])(plan-verdict|design-check)\.md$/i.test(ti.file_path || "")) {
+        if (!/(^|:)plan-check$/.test(input.agent_type || "")) deny("plan-verdict.md は、実装計画を確認する AI（ai-dev:plan-check）だけが書けます。");
         return;
       }
       return checkEdit(root, tool, ti);
@@ -81,12 +81,12 @@ function checkApprovalQuestion(root, input, ti) {
     const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
     const f = id && state.features[id];
     if (!f) deny(`機能 ${num} は state.json にありません。`);
-    if (phase === "design") {
-      checkDesignApproval(root, id, f);
+    if (phase === "ui" || phase === "design") {
+      checkUiApproval(root, id, f);
       continue;
     }
-    if (c.designPending(f)) {
-      deny(`design が未承認です（状態: ${c.DESIGN_LABELS[f.design.status]}）。先に design の流れを承認してください。`);
+    if (c.uiPending(f)) {
+      deny(`UI設計が未承認です（状態: ${c.UI_LABELS[f.ui.status]}）。先に UI設計の流れを承認してください。`);
     }
     if (f.phase !== phase || f.status !== "in_progress") {
       deny(`${id} の今の工程は ${f.phase}（${c.statusLabel(f.status)}）です。${phase} の承認は求められません。`);
@@ -123,15 +123,16 @@ function checkApprovalQuestion(root, input, ti) {
   }
 }
 
-// design の承認の質問: design の流れが作業中で、成果物とトレースに問題がないときだけ出せる。
-function checkDesignApproval(root, id, f) {
-  if (!f.design || f.design.status !== "in_progress") {
-    deny("design の流れが作業中ではないため、承認は求められません（state.js design start）。");
+// UI設計の承認の質問: UI設計の流れが作業中で、成果物とトレースに問題がないときだけ出せる。
+function checkUiApproval(root, id, f) {
+  if (!f.ui || f.ui.status !== "in_progress") {
+    deny("UI設計の流れが作業中ではないため、承認は求められません（state.js ui start）。");
   }
-  const doc = path.join(root, "specs", id, "design.md");
-  if (!fs.existsSync(doc)) deny(`成果物 specs/${id}/design.md がありません。`);
-  const r = lockResult(root, id, "design.md", fs.readFileSync(doc, "utf8"));
-  if (!r.ok) deny(`specs/${id}/design.md: ${r.reason}`);
+  const name = c.featureFile(root, id, "ui.md");
+  const doc = path.join(root, "specs", id, name);
+  if (!fs.existsSync(doc)) deny(`成果物 specs/${id}/${name} がありません。`);
+  const r = lockResult(root, id, name, fs.readFileSync(doc, "utf8"));
+  if (!r.ok) deny(`specs/${id}/${name}: ${r.reason}`);
   const t = trace.traceFeature(root, id, f.phase);
   if (t && t.errors.length) {
     deny(`トレースに問題が ${t.errors.length}件あります。直してから承認を求めてください（state.js trace で確かめられます）。\n- ${t.errors.join("\n- ")}`);
@@ -139,14 +140,14 @@ function checkDesignApproval(root, id, f) {
 }
 
 // サブエージェントが使ってよい state.js の命令は、見るだけのもの（show・trace）。
-const STATE_WRITE = /state\.js["']?\s+(new|start|note|switch|rewind|amend|design|advance|risk|fix|pr)\b/;
+const STATE_WRITE = /state\.js["']?\s+(new|start|note|switch|rewind|amend|ui|verify|advance|risk|fix|pr)\b/;
 
 function checkCommand(cmd, input) {
   if (/\.ai-dev[\\/]+state\.json/i.test(cmd)) {
     deny("state.json を直接さわらないでください。scripts/state.js を使ってください（承認はフックだけが記録します）。");
   }
-  if (/(design-check|ai-review)\.md/i.test(cmd) && /(>|\btee\b|\bsed\b|\bcp\b|\bmv\b|\btouch\b|Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|writeFile)/i.test(cmd)) {
-    deny("design-check.md と ai-review.md は、確認する AI だけが書けます。");
+  if (/(plan-verdict|review-verdict|design-check|ai-review)\.md/i.test(cmd) && /(>|\btee\b|\bsed\b|\bcp\b|\bmv\b|\btouch\b|Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|writeFile)/i.test(cmd)) {
+    deny("plan-verdict.md と review-verdict.md は、確認する AI だけが書けます。");
   }
   if (input.agent_id && STATE_WRITE.test(cmd)) deny("状態を変える state.js の命令は、/dev（進行役）だけが使えます。");
   if (/\.ai-dev[\\/]+templates/i.test(cmd) && /(>|rm |del |mv |cp |sed |Set-Content|Out-File|Remove-Item|Move-Item|Copy-Item)/i.test(cmd)) {
@@ -168,9 +169,9 @@ function checkEdit(root, tool, ti) {
   if (/^specs\/\d{3}-[^/]+\/(trace|acceptance|review-checks|amendments)\.md$/i.test(c.relFromRoot(root, abs))) deny("trace.md・acceptance.md・review-checks.md・amendments.md は自動で作られます。編集しないでください。");
 
   const rel = c.relFromRoot(root, abs);
-  const dm = rel.match(/^specs\/(\d{3}-[^/]+)\/design\.md$/i);
-  const dd = rel.match(/^specs\/(\d{3}-[^/]+)\/design\/.+/i);
-  if (dm || dd) return checkDesignEdit(root, tool, ti, abs, (dm || dd)[1], !!dm);
+  const um = rel.match(/^specs\/(\d{3}-[^/]+)\/(ui|design)\.md$/i);
+  const ud = rel.match(/^specs\/(\d{3}-[^/]+)\/(ui|design)\/.+/i);
+  if (um || ud) return checkUiEdit(root, tool, ti, abs, (um || ud)[1], um ? `${um[2].toLowerCase()}.md` : null);
 
   const info = c.phaseFileInfo(root, abs);
   if (!info) return checkTddEdit(root, abs);
@@ -191,18 +192,18 @@ function checkEdit(root, tool, ti) {
   if (!r.ok) deny(r.reason);
 }
 
-// design の成果物（design.md とモック）: design の流れが作業中のときだけ書ける。承認後は凍結。
-function checkDesignEdit(root, tool, ti, abs, id, isDoc) {
+// UI設計の成果物（ui.md とモック）: UI設計の流れが作業中のときだけ書ける。承認後は凍結。
+function checkUiEdit(root, tool, ti, abs, id, docName) {
   const f = c.loadState(root).features[id];
   if (!f) deny(`${id} は state.json にありません。scripts/state.js new で機能を作ってください。`);
-  if (f.design && f.design.status === "approved") {
-    deny("design.md とモックは承認済みなので凍結されています。直すには、人が差し戻しで戻り先に design を選ぶ必要があります。");
+  if (f.ui && f.ui.status === "approved") {
+    deny("ui.md とモックは承認済みなので凍結されています。直すには、人が差し戻しで戻り先に ui を選ぶ必要があります。");
   }
-  if (!f.design || f.design.status !== "in_progress") deny("design の流れが始まっていません（state.js design start）。");
-  if (!isDoc) return;
+  if (!f.ui || f.ui.status !== "in_progress") deny("UI設計の流れが始まっていません（state.js ui start）。");
+  if (!docName) return;
   const after = simulate(tool, abs, ti);
   if (after === null) return;
-  const r = lockResult(root, id, "design.md", after);
+  const r = lockResult(root, id, docName, after);
   if (!r.ok) deny(r.reason);
 }
 

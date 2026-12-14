@@ -30,7 +30,7 @@ async function main() {
       }
       const rw = (q.question || "").match(REWIND_MARK);
       if (rw) {
-        notes.push(applyRewind(state, rw[1], answer));
+        notes.push(applyRewind(root, state, rw[1], answer));
         continue;
       }
       const m = (q.question || "").match(APPROVE_MARK);
@@ -61,7 +61,7 @@ function apply(root, state, num, phase, answer) {
   const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
   const f = id && state.features[id];
   if (!f) return `[ai-dev] 機能 ${num} が見つからないため、記録しませんでした。`;
-  if (phase === "design") return applyDesign(root, id, f, answer);
+  if (phase === "ui" || phase === "design") return applyUi(root, id, f, answer);
   const decision = classify(answer);
   f.history.push({ at: new Date().toISOString(), phase, decision, answer });
   const label = c.PHASE_LABELS[phase];
@@ -105,7 +105,7 @@ function apply(root, state, num, phase, answer) {
     // レビュー・受け入れからの差し戻しは、原因によって戻り先が変わる。人に戻り先を聞く。
     const askWhere = phase === "review" || phase === "acceptance";
     if (askWhere) f.rewind_pending = true;
-    const ask = askWhere ? `続けて、戻り先を人に聞いてください（質問の先頭に [rewind:${num}] を付け、options は implement／tasks／spec／requirements／design）。` : "";
+    const ask = askWhere ? `続けて、戻り先を人に聞いてください（質問の先頭に [rewind:${num}] を付け、options は implement／tasks／spec／requirements／ui）。` : "";
     return `[ai-dev] ${id} の${label}を「差し戻し」として記録しました。${c.PHASE_LABELS[back]}の工程に戻り、凍結を解きました。${ask}理由と没案を、戻った工程の成果物の決定ログに書いてください。`;
   }
   if (decision === "pause") {
@@ -131,42 +131,44 @@ function applyRetry(state, num, answer) {
   return `[ai-dev] ${id} のタスクを再開できます。前と違う直し方を試してください。`;
 }
 
-// design の承認の答え。f.design だけを変える（f.phase・f.approved・f.tdd・f.rewind_pending には触らない）。
-function applyDesign(root, id, f, answer) {
-  if (!f.design) return "[ai-dev] design の流れが始まっていないため、記録しませんでした。";
+// UI設計の承認の答え。f.ui だけを変える（f.phase・f.approved・f.tdd・f.rewind_pending には触らない）。
+function applyUi(root, id, f, answer) {
+  if (!f.ui) return "[ai-dev] UI設計の流れが始まっていないため、記録しませんでした。";
+  const doc = c.featureFile(root, id, "ui.md");
   const decision = classify(answer);
-  f.history.push({ at: new Date().toISOString(), phase: "design", decision, answer });
+  f.history.push({ at: new Date().toISOString(), phase: "ui", decision, answer });
   if (decision === "approve") {
-    f.design.status = "approved";
-    f.design.approved_at = new Date().toISOString();
+    f.ui.status = "approved";
+    f.ui.approved_at = new Date().toISOString();
     const r = trace.traceFeature(root, id, f.phase);
     if (r) trace.writeTraceMd(root, id, f.phase, r);
-    return `[ai-dev] ${id} の design を「承認」として記録しました。design.md とモックは凍結されました。${r ? "trace.md を更新しました。" : ""}`;
+    return `[ai-dev] ${id} の UI設計を「承認」として記録しました。${doc} とモックは凍結されました。${r ? "trace.md を更新しました。" : ""}`;
   }
-  if (decision === "reject") return `[ai-dev] ${id} の design を「差し戻し」として記録しました。案出しからやり直し、理由と没案を design.md の決定ログに書いてください。`;
+  if (decision === "reject") return `[ai-dev] ${id} の UI設計を「差し戻し」として記録しました。案出しからやり直し、理由と没案を ${doc} の決定ログに書いてください。`;
   if (decision === "pause") {
-    f.design.status = "paused";
-    return `[ai-dev] ${id} の design を「一時中断」として記録しました。決定ログに中断の内容を残してください。`;
+    f.ui.status = "paused";
+    return `[ai-dev] ${id} の UI設計を「一時中断」として記録しました。決定ログに中断の内容を残してください。`;
   }
-  if (decision === "revise") return `[ai-dev] ${id} の design は「修正」です。何を直すかを人に聞いてから直し、もう一度承認を求めてください。`;
-  return `[ai-dev] ${id} の design への答え「${answer}」は承認の選択肢ではないため、状態は変えていません。`;
+  if (decision === "revise") return `[ai-dev] ${id} の UI設計は「修正」です。何を直すかを人に聞いてから直し、もう一度承認を求めてください。`;
+  return `[ai-dev] ${id} の UI設計への答え「${answer}」は承認の選択肢ではないため、状態は変えていません。`;
 }
 
 // 差し戻したあとの「戻り先」の答え。implement なら今のまま、それより前なら、その工程に戻して承認を取り消す。
-function applyRewind(state, num, answer) {
+function applyRewind(root, state, num, answer) {
   const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
   const f = id && state.features[id];
   if (!f) return `[ai-dev] 機能 ${num} が見つからないため、記録しませんでした。`;
   if (!f.rewind_pending) return `[ai-dev] ${id} は差し戻しの直後ではないため、戻り先は記録しませんでした。`;
-  const target = ["design", "requirements", "spec", "plan", "tasks", "implement"].find((p) => answer.trim().startsWith(p));
-  if (!target) return `[ai-dev] ${id} の戻り先「${answer}」は選択肢ではないため、状態は変えていません。implement／tasks／spec／requirements／design から選んでもらってください。`;
-  if (target === "design") {
-    if (!f.design) return `[ai-dev] ${id} は design の流れを使っていないため、戻り先にできません。`;
-    f.design.status = "in_progress";
-    f.design.approved_at = null;
+  const picked = ["ui", "design", "requirements", "spec", "plan", "tasks", "implement"].find((p) => answer.trim().startsWith(p));
+  const target = picked === "design" ? "ui" : picked; // design は改名前の名前
+  if (!target) return `[ai-dev] ${id} の戻り先「${answer}」は選択肢ではないため、状態は変えていません。implement／tasks／spec／requirements／ui から選んでもらってください。`;
+  if (target === "ui") {
+    if (!f.ui) return `[ai-dev] ${id} は UI設計の流れを使っていないため、戻り先にできません。`;
+    f.ui.status = "in_progress";
+    f.ui.approved_at = null;
     delete f.rewind_pending;
     f.history.push({ at: new Date().toISOString(), phase: f.phase, decision: "rewind", answer });
-    return `[ai-dev] ${id} の design を再オープンしました。design.md とモックを直し、再び承認されるまで、ほかの承認は求められません。直したあと、指摘を直す修正タスクを足してください（add-fix）。`;
+    return `[ai-dev] ${id} の UI設計を再オープンしました。${c.featureFile(root, id, "ui.md")} とモックを直し、再び承認されるまで、ほかの承認は求められません。直したあと、指摘を直す修正タスクを足してください（add-fix）。`;
   }
   const i = c.PHASES.indexOf(target);
   delete f.rewind_pending;

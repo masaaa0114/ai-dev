@@ -7,6 +7,7 @@ const review = require("../scripts/lib/review");
 
 const tdd = (root, ...args) => h.node(root, "tdd.js", args);
 const rv = (root, ...args) => h.node(root, "review.js", args);
+const verify = (root, ...args) => h.node(root, "state.js", ["verify", ...args]);
 const write = (root, rel, text) => {
   const f = path.join(root, rel);
   fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -147,14 +148,14 @@ test("acceptance: 自動テストの AC と人が確認する AC に分かれ、
   assert.match(h.answer(root, "001", "acceptance", "承認").context, /まだ結果がありません: 001-AC-01-01/);
   assert.equal(h.state(root).features["001-login"].status, "in_progress");
   // 不合格があると記録しない。合格にすると記録できる
-  const ng = rv(root, "verify", "001-AC-01-01", "fail");
+  const ng = verify(root, "001-AC-01-01", "fail");
   assert.equal(ng.code, 1, "不合格には理由が要る");
-  assert.equal(rv(root, "verify", "001-AC-01-01", "fail", "--note", "表示が違う").code, 0);
+  assert.equal(verify(root, "001-AC-01-01", "fail", "--reason", "表示が違う").code, 0);
   assert.match(h.read(root, "specs/001-login/acceptance.md"), /- \[ \] 001-AC-01-01.*✗ 不合格.*表示が違う/);
   assert.match(h.answer(root, "001", "acceptance", "承認").context, /不合格の項目があるため/);
-  assert.equal(rv(root, "verify", "001-AC-01-01", "pass").code, 0);
+  assert.equal(verify(root, "001-AC-01-01", "pass").code, 0);
   assert.match(h.read(root, "specs/001-login/acceptance.md"), /- \[x\] 001-AC-01-01.*✓ 合格/);
-  assert.equal(rv(root, "verify", "001-AC-01-02", "pass").code, 1, "自動テストの AC は対象外");
+  assert.equal(verify(root, "001-AC-01-02", "pass").code, 1, "自動テストの AC は対象外");
   h.answer(root, "001", "acceptance", "承認");
   const f = h.state(root).features["001-login"];
   assert.equal(f.status, "done");

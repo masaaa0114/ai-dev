@@ -16,22 +16,41 @@ const PHASE_FILES = {
 const IMPLEMENTED = ["request", "requirements", "spec", "plan", "tasks", "implement", "review", "acceptance"];
 
 const PHASE_LABELS = {
-  request: "要望書",
-  requirements: "要件定義",
-  spec: "spec",
-  plan: "設計（plan）",
-  tasks: "tasks",
-  implement: "実装",
-  review: "レビュー",
-  acceptance: "受け入れ",
-  design: "design",
+  request: "要望書（request）",
+  requirements: "要件定義（requirements）",
+  spec: "仕様（spec）",
+  plan: "実装計画（plan）",
+  tasks: "タスク分け（tasks）",
+  implement: "実装（implement）",
+  review: "レビュー（review）",
+  acceptance: "受け入れ（acceptance）",
+  ui: "UI設計（ui）",
 };
 
-const DESIGN_LABELS = { in_progress: "作業中", paused: "中断", approved: "承認済み" };
+const UI_LABELS = { in_progress: "作業中", paused: "中断", approved: "承認済み" };
 
-// design の流れを使っている機能で、まだ承認されていないか
-function designPending(f) {
-  return !!(f.design && f.design.status !== "approved");
+// UI設計の流れを使っている機能で、まだ承認されていないか
+function uiPending(f) {
+  return !!(f.ui && f.ui.status !== "approved");
+}
+
+// 改名前の名前。新しい名前のファイルがなく、古い名前のファイルがあれば、古いほうを読む（改名はしない）。
+const LEGACY_NAMES = { "ui.md": "design.md", ui: "design", "plan-verdict.md": "design-check.md", "review-verdict.md": "ai-review.md" };
+
+function featureFile(root, featureId, name) {
+  const dir = path.join(root, "specs", featureId);
+  const old = LEGACY_NAMES[name];
+  return old && !fs.existsSync(path.join(dir, name)) && fs.existsSync(path.join(dir, old)) ? old : name;
+}
+
+// 改名前の state.json のキー（design）を、今のキー（ui）に読み替える。
+function migrateState(state) {
+  for (const f of Object.values(state.features || {})) {
+    if (!f.design) continue;
+    f.ui = f.ui || f.design;
+    delete f.design;
+  }
+  return state;
 }
 
 // .ai-dev/ があるフォルダをプロジェクトの本体とみなす。なければ null（ai-dev を使っていないプロジェクト）。
@@ -68,7 +87,7 @@ function emptyState() {
 }
 
 function loadState(root) {
-  return readJson(paths(root).state, emptyState());
+  return migrateState(readJson(paths(root).state, emptyState()));
 }
 
 // state.json を書くのは、この関数だけ。書くたびに PATH.md も作り直す。
@@ -133,7 +152,7 @@ function renderPathMd(state) {
     const f = state.features[id];
     const mark = id === state.current ? "▶ " : "";
     const approvedList = f.approved.map((p) => PHASE_LABELS[p] || p);
-    if (f.design) approvedList.push(`design（${DESIGN_LABELS[f.design.status] || f.design.status}）`);
+    if (f.ui) approvedList.push(`${PHASE_LABELS.ui}＝${UI_LABELS[f.ui.status] || f.ui.status}`);
     const approved = approvedList.join("・") || "なし";
     lines.push(`| ${mark}${id} | ${PHASE_LABELS[f.phase] || f.phase} | ${statusLabel(f.status)} | ${approved} |`);
   }
@@ -162,8 +181,9 @@ module.exports = {
   PHASE_FILES,
   PHASE_LABELS,
   IMPLEMENTED,
-  DESIGN_LABELS,
-  designPending,
+  UI_LABELS,
+  uiPending,
+  featureFile,
   findProjectRoot,
   paths,
   loadState,

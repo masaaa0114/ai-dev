@@ -7,9 +7,10 @@
 //   node state.js start                今の工程を始める（テンプレートをコピーして「作業中」にする）
 //   node state.js note --done X --next Y [--open Q]...   中断メモを残す
 //   node state.js switch <機能ID>      作業する機能を切り替える
-//   node state.js rewind <工程|design> --reason X   人が「差し戻し」を選んだ直後に、戻り先の工程を指定して戻す
+//   node state.js rewind <工程|ui> --reason X   人が「差し戻し」を選んだ直後に、戻り先の工程を指定して戻す
 //   node state.js amend <対象ID> --note X --reason Y   承認済みの上流（AC など）への後からの差分を amendments.md に記録する
-//   node state.js design start         design の流れを始める（または中断から再開する）。requirements の承認後、spec の前にだけ使える
+//   node state.js ui start             UI設計の流れを始める（または中断から再開する）。requirements の承認後、spec の前にだけ使える
+//   node state.js verify <ID> pass|fail [--reason 理由]   （受け入れの工程）人が確認する AC・画面確認の項目の結果を記録し、acceptance.md に反映する
 //   node state.js trace                今の工程の時点でトレースを確かめ、specs/<機能ID>/trace.md を作る（問題があれば終了コード 1）
 const fs = require("fs");
 const path = require("path");
@@ -64,7 +65,7 @@ function seedFixRequest(text, parent) {
   text = put("background", `機能 ${parent} は受け入れまで完了していて、実装に戻せない。その受け入れ（または使い始めてから）で見つかった不具合を、この機能で直す。見つかった内容・原因・再現の手順は、ここに書く。`);
   text = put(
     "notes",
-    `- 修正元：${parent}。その design.md・requirements.md は参照してよい。\n- 他の機能の ID（例：${num}-DSG-03）は、トレースがリンクを確かめない。本文には、そのまま書いても、「${num} の design.md の DSG-03」のように書いてもよい。\n- 直したあとの確認は、元の機能の受け入れ項目（人が確認する AC・画面確認）のうち、関係するものをやり直す。`,
+    `- 修正元：${parent}。その UI設計（ui.md。古い機能は design.md）・requirements.md は参照してよい。\n- 他の機能の ID（例：${num}-DSG-03）は、トレースがリンクを確かめない。本文には、そのまま書いても、「${num} の ui.md の DSG-03」のように書いてもよい。\n- 直したあとの確認は、元の機能の受け入れ項目（人が確認する AC・画面確認）のうち、関係するものをやり直す。`,
   );
   const row = `| ${today} | 機能 ${parent} の不具合を、新しい機能として直す | 受け入れ済みで実装に戻せないため（state.js new --fix-of ${parent}） | 進行役 |`;
   const re = new RegExp(String.raw`(\| --- \| --- \| --- \| --- \|)(\r?\n)(<!-- /EDIT:decision-log -->)`);
@@ -102,7 +103,7 @@ function cmdStart(root) {
   const state = c.loadState(root);
   const f = currentFeature(root, state);
   if (!c.IMPLEMENTED.includes(f.phase)) fail(`${c.PHASE_LABELS[f.phase]} の工程は、この版の ai-dev ではまだ作られていません。`);
-  if (f.phase === "spec" && c.designPending(f)) fail("design が未承認です。先に design の流れを承認してください（/ai-dev:design）。");
+  if (f.phase === "spec" && c.uiPending(f)) fail("UI設計が未承認です。先に UI設計の流れを承認してください（/ai-dev:ui）。");
   const dest = copyTemplate(root, state.current, f.phase);
   f.status = "in_progress";
   let extra = "";
@@ -125,29 +126,30 @@ function cmdStart(root) {
   console.log(`[ai-dev] ${state.current} の${c.PHASE_LABELS[f.phase]}を始めました。${dest ? "成果物: " + c.relFromRoot(root, dest) : ""}${extra}`);
 }
 
-// design の流れを始める（または中断から再開する）。承認の記録はフック（post-tool.js）が行う。
-function cmdDesign(root, args) {
-  if (args[0] !== "start") fail("使い方: state.js design start");
+// UI設計の流れを始める（または中断から再開する）。承認の記録はフック（post-tool.js）が行う。
+function cmdUi(root, args) {
+  if (args[0] !== "start") fail("使い方: state.js ui start");
   const state = c.loadState(root);
   const f = currentFeature(root, state);
-  if (f.design && f.design.status === "approved") fail("design はすでに承認済みです。直すには、人が差し戻しで design を戻り先に選ぶ必要があります。");
-  if (f.phase !== "spec") fail("design は spec の承認の前（今の工程が spec のとき）にだけ始められます。");
+  if (f.ui && f.ui.status === "approved") fail("UI設計はすでに承認済みです。直すには、人が差し戻しで ui を戻り先に選ぶ必要があります。");
+  if (f.phase !== "spec") fail("UI設計は spec の承認の前（今の工程が spec のとき）にだけ始められます。");
   const id = state.current;
   const tplDir = c.paths(root).templates;
-  const tpl = path.join(tplDir, "design.md");
-  if (!fs.existsSync(tpl)) {
-    fs.mkdirSync(tplDir, { recursive: true });
-    fs.copyFileSync(path.join(__dirname, "..", "templates", "design.md"), tpl);
-  }
-  const dest = path.join(root, "specs", id, "design.md");
+  const name = c.featureFile(root, id, "ui.md");
+  const dest = path.join(root, "specs", id, name);
   if (!fs.existsSync(dest)) {
+    const tpl = path.join(tplDir, name);
+    if (!fs.existsSync(tpl)) {
+      fs.mkdirSync(tplDir, { recursive: true });
+      fs.copyFileSync(path.join(__dirname, "..", "templates", name), tpl);
+    }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, render(fs.readFileSync(tpl, "utf8"), { NNN: c.featureNumber(id), feature: id }));
   }
-  fs.mkdirSync(path.join(root, "specs", id, "design"), { recursive: true });
-  f.design = { status: "in_progress", started_at: (f.design && f.design.started_at) || new Date().toISOString(), approved_at: null };
+  fs.mkdirSync(path.join(root, "specs", id, c.featureFile(root, id, "ui")), { recursive: true });
+  f.ui = { status: "in_progress", started_at: (f.ui && f.ui.started_at) || new Date().toISOString(), approved_at: null };
   c.saveState(root, state);
-  console.log(`[ai-dev] ${id} の design の流れを始めました。成果物: specs/${id}/design.md`);
+  console.log(`[ai-dev] ${id} の UI設計の流れを始めました。成果物: specs/${id}/${name}`);
 }
 
 function cmdNote(root, args) {
@@ -190,22 +192,23 @@ function cmdTrace(root) {
 function cmdRewind(root, args) {
   const state = c.loadState(root);
   const f = currentFeature(root, state);
-  const target = args[0];
+  const target = args[0] === "design" ? "ui" : args[0]; // design は改名前の名前
   const ri = args.indexOf("--reason");
   const reason = ri >= 0 ? (args[ri + 1] || "").trim() : "";
-  if (!["design", "requirements", "spec", "plan", "tasks", "implement"].includes(target)) fail("戻り先は design・requirements・spec・plan・tasks・implement のどれかを指定してください。");
+  if (!["ui", "requirements", "spec", "plan", "tasks", "implement"].includes(target)) fail("戻り先は ui・requirements・spec・plan・tasks・implement のどれかを指定してください。");
   if (!reason) fail('理由が必要です: node state.js rewind <工程> --reason "なぜ戻るのか"');
   const last = f.history[f.history.length - 1];
   if (!last || last.decision !== "reject" || last.rewound) fail("rewind は、人が承認の質問で「差し戻し」を選んだ直後にだけ使えます（AI が勝手に戻すことはできません）。");
-  if (target === "design") {
-    // design の再オープン: 工程と他の承認は変えない。再承認までゲートが他の承認を止める。
-    if (!f.design) fail("この機能は design の流れを使っていないため、戻り先にできません。");
-    f.design.status = "in_progress";
-    f.design.approved_at = null;
+  if (target === "ui") {
+    // UI設計の再オープン: 工程と他の承認は変えない。再承認までゲートが他の承認を止める。
+    if (!f.ui) fail("この機能は UI設計の流れを使っていないため、戻り先にできません。");
+    f.ui.status = "in_progress";
+    f.ui.approved_at = null;
     delete f.rewind_pending;
-    last.rewound = { to: "design", reason };
+    last.rewound = { to: "ui", reason };
     c.saveState(root, state);
-    console.log(`[ai-dev] ${state.current} の design を再オープンしました（理由: ${reason}）。design.md とモックを直し、再び承認されるまで、ほかの承認は求められません。理由を design.md の決定ログに書き、直したあと指摘を直す修正タスクを足してください（add-fix）。`);
+    const doc = c.featureFile(root, state.current, "ui.md");
+    console.log(`[ai-dev] ${state.current} の UI設計を再オープンしました（理由: ${reason}）。${doc} とモックを直し、再び承認されるまで、ほかの承認は求められません。理由を ${doc} の決定ログに書き、直したあと指摘を直す修正タスクを足してください（add-fix）。`);
     return;
   }
   const i = c.PHASES.indexOf(target);
@@ -237,6 +240,30 @@ function cmdAmend(root, args) {
   console.log(`[ai-dev] ${c.relFromRoot(root, file)} に補足を記録しました。承認済みの成果物は変えていません。承認の質問のときに、この差分を人に見せてください。`);
 }
 
+// 受け入れで人が確かめた結果を記録する。
+function cmdVerify(root, args) {
+  const state = c.loadState(root);
+  const f = currentFeature(root, state);
+  if (f.phase !== "acceptance" || f.status !== "in_progress") fail(`${state.current} の今の工程は ${c.PHASE_LABELS[f.phase]}（${c.statusLabel(f.status)}）です。受け入れの工程で使ってください。`);
+  const usage = "使い方: state.js verify <ID> pass|fail [--reason 理由]";
+  const [itemId, result, ...rest] = args;
+  if (!itemId || !result) fail(usage);
+  let reason = "";
+  for (let i = 0; i < rest.length; i += 2) {
+    // --note は改名前の名前（非推奨）
+    if (rest[i] !== "--reason" && rest[i] !== "--note") fail(`知らないオプションです: ${rest[i]}`);
+    reason = (rest[i + 1] || "").trim();
+  }
+  try {
+    const a = review.recordVerify(root, state.current, f, itemId, result, reason);
+    c.saveState(root, state);
+    const left = review.acceptanceItems(root, state.current).filter((x) => !(f.acceptance_checks || {})[x.id]);
+    console.log(`[ai-dev] ${itemId} を「${result === "pass" ? "合格" : "不合格"}」として記録しました。${c.relFromRoot(root, a.dest)} を更新しました。結果がまだの項目: ${left.length}件${left.length ? "（" + left.map((x) => x.id).join("・") + "）" : ""}`);
+  } catch (e) {
+    fail(e.message);
+  }
+}
+
 // 人の承認がいらない工程を、機械の確認が通ったときだけ次へ進める。
 // 要件定義は spec の承認でまとめて承認するので、ここでは凍結しない。
 function cmdAdvance(root) {
@@ -246,7 +273,7 @@ function cmdAdvance(root) {
   const phase = f.phase;
   if (f.status !== "in_progress") fail("作業中の工程ではありません（state.js start）。");
   if (!["requirements", "plan", "tasks", "implement", "review"].includes(phase)) fail(`${c.PHASE_LABELS[phase]} は、人の承認が必要です。`);
-  if (c.designPending(f)) fail("design が未承認です。");
+  if (c.uiPending(f)) fail("UI設計が未承認です。");
   const file = c.PHASE_FILES[phase];
   if (file) {
     const doc = path.join(root, "specs", id, file);
@@ -264,12 +291,13 @@ function cmdAdvance(root) {
     if (!f.tdd || !Object.keys(f.tdd).length || left.length) fail(`終わっていないタスクがあります: ${left.join("・") || "記録なし"}`);
   }
   if (phase === "plan") {
-    const check = path.join(root, "specs", id, "design-check.md");
+    const name = c.featureFile(root, id, "plan-verdict.md");
+    const check = path.join(root, "specs", id, name);
     if (!fs.existsSync(check) || fs.statSync(check).mtimeMs < fs.statSync(path.join(root, "specs", id, "plan.md")).mtimeMs) {
-      fail("別の AI の設計の確認がありません（ai-dev:design-check を呼んでください。plan.md を直したら呼び直します）。");
+      fail("別の AI の実装計画の確認がありません（ai-dev:plan-check を呼んでください。plan.md を直したら呼び直します）。");
     }
-    if (!verdict.trusted(root, id, f, "design-check.md")) fail("design-check.md が、設計を確認する AI の書いた内容ではありません（ai-dev:design-check を呼び直してください）。");
-    if (!/^判定[:：]\s*合格\s*$/m.test(fs.readFileSync(check, "utf8"))) fail("設計の確認が合格していません（design-check.md の指摘を直してください）。");
+    if (!verdict.trusted(root, id, f, name)) fail(`${name} が、実装計画を確認する AI の書いた内容ではありません（ai-dev:plan-check を呼び直してください）。`);
+    if (!/^判定[:：]\s*合格\s*$/m.test(fs.readFileSync(check, "utf8"))) fail(`実装計画の確認が合格していません（${name} の指摘を直してください）。`);
   }
   if (phase === "review") {
     const why = review.approvalBlocker(root, id, f, "review");
@@ -308,8 +336,8 @@ function cmdFix(root) {
   const f = currentFeature(root, state);
   if (f.phase !== "review" || f.status !== "in_progress") fail("fix はレビューの工程でだけ使えます。");
   const open = review.listFindings(root, state.current).filter((x) => x.severity === "blocker" && review.unresolved(x));
-  const verdict = path.join(root, "specs", state.current, "ai-review.md");
-  const rejected = fs.existsSync(verdict) && /^判定[:：]\s*不合格/m.test(fs.readFileSync(verdict, "utf8"));
+  const judged = path.join(root, "specs", state.current, c.featureFile(root, state.current, "review-verdict.md"));
+  const rejected = fs.existsSync(judged) && /^判定[:：]\s*不合格/m.test(fs.readFileSync(judged, "utf8"));
   if (!open.length && !rejected && !(f.review_check && !f.review_check.ok)) fail("直す問題（未解決の blocker か機械チェックの不合格）がありません。");
   if ((f.fix_rounds || 0) >= 3) fail("3回直しても合格しません。止まって、人に聞いてください（承認の質問で「差し戻し」か「一時中断」を選んでもらう）。");
   f.fix_rounds = (f.fix_rounds || 0) + 1;
@@ -352,19 +380,19 @@ function cmdShow(root) {
     const f = state.features[id];
     const mark = id === state.current ? "▶" : " ";
     console.log(`${mark} ${id}: ${c.PHASE_LABELS[f.phase]}（${c.statusLabel(f.status)}） 承認済み: ${f.approved.map((p) => c.PHASE_LABELS[p]).join("・") || "なし"}`);
-    if (f.design) console.log(`    design: ${c.DESIGN_LABELS[f.design.status] || f.design.status}`);
+    if (f.ui) console.log(`    ui: ${c.UI_LABELS[f.ui.status] || f.ui.status}`);
   }
   const f = state.current && state.features[state.current];
   if (!f) return;
   // 実際のファイルと合っているかを確かめる（4-3）。
   const problems = [];
   const checkFiles = [...f.approved, f.phase].map((p) => ({ phase: p, file: c.PHASE_FILES[p] }));
-  if (f.design) checkFiles.push({ phase: "design", file: "design.md", design: true });
-  for (const { phase, file, design } of checkFiles) {
+  if (f.ui) checkFiles.push({ phase: "ui", file: c.featureFile(root, state.current, "ui.md"), ui: true });
+  for (const { phase, file, ui } of checkFiles) {
     if (!file) continue;
     const doc = path.join(root, "specs", state.current, file);
     if (!fs.existsSync(doc)) {
-      if (design || f.approved.includes(phase) || f.status === "in_progress") problems.push(`${file} がありません`);
+      if (ui || f.approved.includes(phase) || f.status === "in_progress") problems.push(`${file} がありません`);
       continue;
     }
     const tpl = path.join(c.paths(root).templates, file);
@@ -394,11 +422,13 @@ else if (cmd === "start") cmdStart(root);
 else if (cmd === "note") cmdNote(root, args);
 else if (cmd === "switch") cmdSwitch(root, args[0]);
 else if (cmd === "trace") cmdTrace(root);
-else if (cmd === "design") cmdDesign(root, args);
+else if (cmd === "ui") cmdUi(root, args);
+else if (cmd === "design") fail("state.js design は state.js ui に改名しました: node state.js ui start");
+else if (cmd === "verify") cmdVerify(root, args);
 else if (cmd === "rewind") cmdRewind(root, args);
 else if (cmd === "amend") cmdAmend(root, args);
 else if (cmd === "advance") cmdAdvance(root);
 else if (cmd === "risk") cmdRisk(root, args);
 else if (cmd === "fix") cmdFix(root);
 else if (cmd === "pr") cmdPr(root);
-else fail("使い方: state.js advance | risk | fix | pr | show | new <slug> | start | design start | note --done X --next Y [--open Q] | switch <機能ID> | trace | rewind <工程|design> --reason X | amend <ID> --note X --reason Y");
+else fail("使い方: state.js advance | risk | fix | pr | show | new <slug> | start | ui start | verify <ID> pass|fail [--reason 理由] | note --done X --next Y [--open Q] | switch <機能ID> | trace | rewind <工程|ui> --reason X | amend <ID> --note X --reason Y");

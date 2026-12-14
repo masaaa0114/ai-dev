@@ -1,4 +1,4 @@
-// 確認役の AI（設計の確認・レビュー）の判定ファイル。
+// 確認役の AI（実装計画の確認・レビュー）の判定ファイル。
 // 確認役が編集ツールで書いた内容を state.json に記録し（post-tool.js）、同じ内容のときだけ信じる。
 // シェルなどで書いた判定は、記録と合わないので通らない。
 const fs = require("fs");
@@ -7,8 +7,8 @@ const crypto = require("crypto");
 
 // ファイル名 → 書いてよいエージェント。
 const WRITERS = {
-  "design-check.md": /(^|:)design-check$/,
-  "ai-review.md": /(^|:)review$/,
+  "plan-verdict.md": /(^|:)plan-check$/,
+  "review-verdict.md": /(^|:)review$/,
 };
 
 function hash(file) {

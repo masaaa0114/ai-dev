@@ -20,12 +20,18 @@ function col(headers, name) {
   return headers.indexOf(name);
 }
 
+// 改名前のテンプレートから作った表は、古い列名のままなので、両方を受け付ける。
+function colAny(headers, ...names) {
+  return names.map((n) => col(headers, n)).find((i) => i >= 0) ?? -1;
+}
+
 // requirements.md の AC の表と、review.md の「人が確認する項目への切り替え」から、AC の一覧を作る。
 function listAcs(root, featureId) {
   const req = readDoc(root, featureId, "requirements.md");
   if (!req) return [];
   const { headers, rows } = trace.parseTable(trace.editBlock(req, "acceptance"));
-  const [iId, iFr, iKind, iGiven, iWhen, iThen, iMethod] = ["ID", "対応FR", "種別", "Given", "When", "Then", "確認方法"].map((n) => col(headers, n));
+  const [iId, iKind, iGiven, iWhen, iThen, iMethod] = ["ID", "種別", "Given", "When", "Then", "確認方法"].map((n) => col(headers, n));
+  const iReq = colAny(headers, "対象REQ", "対応FR");
   const review = readDoc(root, featureId, "review.md");
   const overrides = new Map();
   if (review) for (const r of trace.parseTable(trace.editBlock(review, "manual")).rows) if (/^\d{3}-AC-/.test(r[0] || "")) overrides.set(r[0], r[1] || "");
@@ -37,7 +43,7 @@ function listAcs(root, featureId) {
     const manualByReq = method === MANUAL;
     out.push({
       id,
-      req: iFr >= 0 ? r[iFr] || "" : "",
+      req: iReq >= 0 ? r[iReq] || "" : "",
       kind: iKind >= 0 ? r[iKind] || "" : "",
       text: [iGiven, iWhen, iThen].map((i) => (i >= 0 ? r[i] || "" : "")).join(" / "),
       manual: manualByReq || overrides.has(id),
@@ -47,9 +53,9 @@ function listAcs(root, featureId) {
   return out;
 }
 
-// design.md の「画面確認の項目」（VC）の一覧。design.md がなければ空。
+// ui.md の「画面確認の項目」（VC）の一覧。ui.md がなければ空。
 function listVisualChecks(root, featureId) {
-  const doc = readDoc(root, featureId, "design.md");
+  const doc = readDoc(root, featureId, c.featureFile(root, featureId, "ui.md"));
   if (!doc) return [];
   const { headers, rows } = trace.parseTable(trace.editBlock(doc, "visual-checks"));
   const [iId, iTarget, iWidth, iThen, iMethod] = ["ID", "対象DSG・UX", "画面幅", "確認すること（Then）", "確認方法"].map((n) => col(headers, n));
@@ -64,7 +70,8 @@ function listFindings(root, featureId) {
   const review = readDoc(root, featureId, "review.md");
   if (!review) return [];
   const { headers, rows } = trace.parseTable(trace.editBlock(review, "findings"));
-  const [iId, iSev, iText, iPlace, iRef, iCause, iState] = ["ID", "重大度", "指摘", "場所", "関係AC/SPEC", "原因", "状態"].map((n) => col(headers, n));
+  const [iId, iSev, iText, iPlace, iCause, iState] = ["ID", "重大度", "指摘", "場所", "原因", "状態"].map((n) => col(headers, n));
+  const iRef = colAny(headers, "対象AC・SPEC", "関係AC/SPEC");
   return rows
     .filter((r) => (r[iId] || "").trim())
     .map((r) => ({
@@ -224,9 +231,10 @@ function checkFresh(root, f) {
 // 別の AI がレビューしたか。判定のファイルは、レビュー担当の AI だけが書ける（pre-tool.js）。
 // 「確かめたコミット」のあとでコードが変わっていたら、古い判定として扱う。
 function aiReviewBlocker(root, id, f) {
-  const file = path.join(root, "specs", id, "ai-review.md");
+  const name = c.featureFile(root, id, "review-verdict.md");
+  const file = path.join(root, "specs", id, name);
   if (!fs.existsSync(file)) return "別の AI のレビューがありません（ai-dev:review を呼んでください）。";
-  if (!verdict.trusted(root, id, f, "ai-review.md")) return "ai-review.md が、レビューする AI の書いた内容ではありません（ai-dev:review を呼び直してください。判定は編集ツールで書きます）。";
+  if (!verdict.trusted(root, id, f, name)) return `${name} が、レビューする AI の書いた内容ではありません（ai-dev:review を呼び直してください。判定は編集ツールで書きます）。`;
   const text = fs.readFileSync(file, "utf8");
   if (!/^判定[:：]\s*合格\s*$/m.test(text)) return "別の AI のレビューが合格していません（review.md の指摘を直してください）。";
   const m = text.match(/^コミット[:：]\s*([0-9a-f]{7,40})\s*$/m);
@@ -243,9 +251,9 @@ function approvalBlocker(root, id, f, phase) {
     const checks = f.acceptance_checks || {};
     const items = acceptanceItems(root, id);
     const failed = items.filter((x) => checks[x.id] && checks[x.id].result === "fail");
-    if (failed.length) return `不合格の項目があるため「承認」は記録できません: ${failed.map((x) => x.id).join("・")}。直す（「差し戻し」）か、合格になるまで確かめ直してください（node review.js verify <ID> pass）。`;
+    if (failed.length) return `不合格の項目があるため「承認」は記録できません: ${failed.map((x) => x.id).join("・")}。直す（「差し戻し」）か、合格になるまで確かめ直してください（node state.js verify <ID> pass）。`;
     const pending = items.filter((x) => !checks[x.id]);
-    if (pending.length) return `人が確認する項目に、まだ結果がありません: ${pending.map((x) => x.id).join("・")}。確かめたら node review.js verify <ID> pass|fail で記録してください。`;
+    if (pending.length) return `人が確認する項目に、まだ結果がありません: ${pending.map((x) => x.id).join("・")}。確かめたら node state.js verify <ID> pass|fail で記録してください。`;
   }
   if (phase === "review") {
     const open = listFindings(root, id).filter((x) => x.severity === "blocker" && unresolved(x));
@@ -256,7 +264,7 @@ function approvalBlocker(root, id, f, phase) {
   return null;
 }
 
-// 受け入れで人が確かめる項目（人が確認する AC と、design の画面確認の項目）。
+// 受け入れで人が確かめる項目（人が確認する AC と、UI設計の画面確認の項目）。
 function acceptanceItems(root, featureId) {
   return [
     ...listAcs(root, featureId).filter((a) => a.manual).map((a) => ({ id: a.id, kind: "AC" })),
@@ -268,7 +276,7 @@ function acceptanceItems(root, featureId) {
 function recordVerify(root, featureId, f, itemId, result, note) {
   if (!["pass", "fail"].includes(result)) throw new Error("結果は pass か fail です。");
   if (!acceptanceItems(root, featureId).some((x) => x.id === itemId)) throw new Error(`${itemId} は、人が確認する AC でも画面確認の項目でもありません。`);
-  if (result === "fail" && !note) throw new Error("不合格には理由が必要です: --note \"何が違うか\"");
+  if (result === "fail" && !note) throw new Error("不合格には理由が必要です: --reason \"何が違うか\"");
   f.acceptance_checks = { ...(f.acceptance_checks || {}), [itemId]: { result, note: note || "", at: new Date().toISOString() } };
   return writeAcceptance(root, featureId, f);
 }
@@ -307,11 +315,11 @@ function writeAcceptance(root, featureId, f) {
     "",
     ...(manual.length ? manual.map((a) => { const [box, res] = mark(a.id); return `- ${box} ${a.id}: ${a.text}（${a.reason}）${res}`; }) : ["なし"]),
     "",
-    "## 画面確認の項目（design）",
+    "## 画面確認の項目（ui）",
     "",
     ...(visual.length
       ? visual.map((v) => { const [box, res] = mark(v.id); return `- ${box} ${v.id}: [${v.width}] ${v.then}（${v.method}、対象: ${v.target}）${res}`; })
-      : ["なし（design の流れを使っていない、または項目がない）"]),
+      : ["なし（UI設計の流れを使っていない、または項目がない）"]),
     "",
     "## 未解決の指摘",
     "",

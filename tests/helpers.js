@@ -114,7 +114,7 @@ function answerRewind(root, num, label) {
 // レビューする AI が「合格」の判定を書いた、という状態を作る。
 function aiReview(root, verdict = "合格") {
   const sha = git(root, "rev-parse", "HEAD").stdout.trim();
-  writeVerdict(root, "ai-review.md", "ai-dev:review", `コミット: ${sha}\n判定: ${verdict}\n`);
+  writeVerdict(root, "review-verdict.md", "ai-dev:review", `コミット: ${sha}\n判定: ${verdict}\n`);
 }
 
 // 確認役の AI が編集ツールで書いた、という状態（ファイルと PostToolUse の記録）を作る。

@@ -99,24 +99,24 @@ test("back: 理由つきで green から red に戻れる。戻るとテスト�
   assert.equal(h.state(root).features["001-login"].tdd["001-T-01"].step, "red");
 });
 
-test("rebase: back の直後だけ、製品コードの基準を取り直せる（行末の違いは別物にしない）", () => {
+test("reset-base: back の直後だけ、製品コードの基準を取り直せる（行末の違いは別物にしない）", () => {
   const root = projectInImplement();
   tdd(root, "start", "001-T-01");
-  assert.match(tdd(root, "rebase", "--reason", "x").err, /back で red に戻った直後だけ/);
+  assert.match(tdd(root, "reset-base", "--reason", "x").err, /back で red に戻った直後だけ/);
   write(root, "tests/a.test.js", TEST_BODY);
   tdd(root, "red");
-  assert.match(tdd(root, "rebase", "--reason", "x").err, /「red」の検証はできません/);
+  assert.match(tdd(root, "reset-base", "--reason", "x").err, /「red」の検証はできません/);
   write(root, "src/a.txt", "ok\n");
   assert.equal(tdd(root, "green").code, 0);
   assert.equal(tdd(root, "back", "--reason", "テストを直す").code, 0);
   // 行末だけの違いでは製品コードの変更にならない
   write(root, "src/a.txt", "ok\r\n");
   assert.doesNotMatch(tdd(root, "red").err || "", /製品コードを変えられません/);
-  assert.equal(tdd(root, "rebase").code, 1, "理由が必要");
-  // 中身を変えたら red は止まるが、rebase で取り直せる
+  assert.equal(tdd(root, "reset-base").code, 1, "理由が必要");
+  // 中身を変えたら red は止まるが、reset-base で取り直せる
   write(root, "src/a.txt", "changed\n");
   assert.match(tdd(root, "red").err, /製品コードを変えられません/);
-  const r = tdd(root, "rebase", "--reason", "整形で基準がずれた");
+  const r = tdd(root, "reset-base", "--reason", "整形で基準がずれた");
   assert.equal(r.code, 0);
   assert.match(r.out, /src\/a\.txt/);
   assert.doesNotMatch(tdd(root, "red").err || "", /製品コードを変えられません/);
