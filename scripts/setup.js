@@ -17,6 +17,14 @@ const DENY_RULES = [
   "PowerShell(git push *)",
   "Edit(./.ai-dev/state.json)",
   "Edit(./.ai-dev/templates/**)",
+  "Edit(./.ai-dev/config.json)",
+];
+
+// フックだけでは守りきれないもの。準備のあとに人に伝える。
+const HUMAN_NOTES = [
+  "リモートの main は、GitHub の Branch Protection（PR とレビューを必須にする・force push を禁止する）でも守ってください。フックは手元の AI の操作しか止められません。",
+  "外部の道具（MCP）の push・マージ・ファイルの書きかえはフックが止めます。使ってよい道具は、人が .ai-dev/config.json の fences.allowed_mcp に名前を足してください。",
+  ".ai-dev/config.json（test_command など）は、準備のあとは人だけが直せます（AI は変えられません）。",
 ];
 
 function run(cmd, args, cwd) {
@@ -172,6 +180,7 @@ function apply(root, sets) {
   const common = require("./lib/common");
   common.saveState(root, common.emptyState());
   done.push(".ai-dev/state.json と PATH.md を作りました（どちらも git では管理しません）");
+  for (const n of HUMAN_NOTES) done.push(`人へのお願い: ${n}`);
   return done;
 }
 
@@ -222,4 +231,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { detect, apply, syncTemplates, DENY_RULES, GITIGNORE_LINES };
+module.exports = { detect, apply, syncTemplates, DENY_RULES, GITIGNORE_LINES, HUMAN_NOTES };

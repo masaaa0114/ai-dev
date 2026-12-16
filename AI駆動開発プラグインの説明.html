@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI駆動開発プラグインの説明</title>
-<meta name="claude:search" content="AI駆動開発プラグインの説明資料。人・AI・機械の役割分担、開発全体の流れ、ハーネス（柵や自動の確認）の特徴、製造時間がどこで短くなるかを、図と表で説明する。スマホで読める縦長のページ。">
+<meta name="claude:search" content="AI駆動開発プラグインの説明資料。人・AI・機械の役割分担、開発全体の流れ、ハーネス（柵や自動の確認）の特徴と、人にお願いすることを、図と表で説明する。スマホで読める縦長のページ。">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=Shippori+Mincho:wght@600&display=swap">
 <style>
 /* VOICE work: 落ち着いた報告書
@@ -76,7 +76,7 @@ ol.go li{padding:5px 0}
 <div>
 <h1><span class="nb">人が決め、</span><span class="nb">AIが作り、</span><span class="nb">機械が守る</span></h1>
 <p>AI駆動開発プラグインは、AIに開発を任せながら、品質と安全を保つための仕組みです。人は「何を作るか」と「できたか」を決めます。AIは設計からコードまでを作ります。守られているかは、機械が確かめます。</p>
-<p class="small">2026年12月11日の時点。決まりの文書はできています。仕組みは一部が動いていて、残りはこれから作ります。</p>
+<p class="small">2026年12月15日の時点。決まりの文書と、下の表の仕組みは、どちらもできていて動いています。</p>
 </div>
 <figure>
 <svg viewBox="0 0 360 452" role="img" aria-label="人が要望を書き、AIが仕様を下書きし、人が承認し、AIが作り、機械が確かめ、高リスクだけ人が承認し、最後に人が受け入れてマージする流れ">
@@ -102,7 +102,7 @@ ol.go li{padding:5px 0}
 <h2>3つの決まりを重ねて使う</h2>
 <div class="three">
 <div><b>① 開発の作法</b>要望・仕様・テストなど、AIがいてもいなくても守ること。8項目</div>
-<div><b>② 役割分担</b>①のどれを人がやり、どれをAIがやるか。7項目</div>
+<div><b>② 役割分担</b>①のどれを人がやり、どれをAIがやるか。8項目</div>
 <div><b>③ ハーネス</b>②をAIに守らせる仕組み。10項目</div>
 </div>
 <p style="margin-top:14px">どのアプリにも使えるひな形です。セキュリティや性能など、アプリごとに違うことは「非機能要件のひな形」（9項目）から選びます。空欄のときは「おすすめ」になります。</p>
@@ -112,19 +112,19 @@ ol.go li{padding:5px 0}
 <h2>全体の流れ：人は入口と出口を見る</h2>
 <table class="stack"><thead><tr><th>段階</th><th>AIがすること</th><th>確かめ方</th><th>人の承認</th></tr></thead><tbody>
 <tr><td>1 要望</td><td data-l="AI">抜けや矛盾を指摘する</td><td data-l="確かめ方">AIの指摘を人が見る</td><td data-l="人の承認">必ず</td></tr>
-<tr><td>2 仕様</td><td data-l="AI">画面と項目の表を下書きする</td><td data-l="確かめ方">人が読む</td><td data-l="人の承認">必ず</td></tr>
-<tr><td>3 設計</td><td data-l="AI">データの形や図を作る</td><td data-l="確かめ方">別のAIが見る</td><td data-l="人の承認">高リスクだけ</td></tr>
-<tr><td>4 テスト・実装</td><td data-l="AI">先にテストを書き、次にコードを書く</td><td data-l="確かめ方">機械が合否を決める</td><td data-l="人の承認">いらない</td></tr>
-<tr><td>5 レビュー</td><td data-l="AI">仕様と突き合わせ、指摘を直す</td><td data-l="確かめ方">機械と別のAI</td><td data-l="人の承認">高リスクだけ</td></tr>
-<tr><td>6 受け入れ</td><td data-l="AI">確かめる手順を用意する</td><td data-l="確かめ方">人が本物の画面で操作する</td><td data-l="人の承認">必ず</td></tr>
-<tr><td>7 反映</td><td data-l="AI">変更の申請（PR）を作る</td><td data-l="確かめ方">すべて合格のときだけ</td><td data-l="人の承認">ボタンを人が押す</td></tr>
+<tr><td>2 仕様</td><td data-l="AI">要件と仕様を下書きする。画面があれば、見本を2〜3案作る</td><td data-l="確かめ方">人が読み、見本を見て選ぶ</td><td data-l="人の承認">必ず</td></tr>
+<tr><td>3 設計</td><td data-l="AI">作り方の計画を書き、タスクに分ける</td><td data-l="確かめ方">計画を別のAIが確かめる</td><td data-l="人の承認">高リスクだけ</td></tr>
+<tr><td>4 テスト・実装</td><td data-l="AI">タスクごとに、先にテストを書き、次にコードを書く</td><td data-l="確かめ方">機械がテストを動かして合否を決める</td><td data-l="人の承認">いらない</td></tr>
+<tr><td>5 レビュー</td><td data-l="AI">仕様と突き合わせ、指摘を直す</td><td data-l="確かめ方">機械と別のAI（別のAIの合格がないと進めない）</td><td data-l="人の承認">高リスクだけ</td></tr>
+<tr><td>6 受け入れ</td><td data-l="AI">人が確かめる項目の一覧を用意する</td><td data-l="確かめ方">人が本物の画面で操作し、1つずつ記録する</td><td data-l="人の承認">必ず</td></tr>
+<tr><td>7 反映</td><td data-l="AI">変更の申請（PR）の説明を作る</td><td data-l="確かめ方">すべて合格のときだけ</td><td data-l="人の承認">プッシュとマージは人</td></tr>
 </tbody></table>
 <h3>リスクで、人の見る量を変える</h3>
 <table class="stack"><thead><tr><th>区分</th><th>どんな変更か</th><th>人がすること</th></tr></thead><tbody>
 <tr><td>低リスク</td><td data-l="変更">言葉や見た目、文書、小さな不具合の修正</td><td data-l="人">中身は見ず、反映のボタンを押す</td></tr>
 <tr><td>高リスク</td><td data-l="変更">ログイン、お金の計算、秘密情報、DBの形、AIの設定など</td><td data-l="人">意図・影響・テスト・指摘への対応の4点を見て承認する</td></tr>
 </tbody></table>
-<p class="small" style="margin-top:10px">迷った変更は、高リスクとして扱います。</p>
+<p class="small" style="margin-top:10px">リスクは機械が変更から分けます。迷った変更は、高リスクとして扱います。高リスクに上げることはできても、下げることはできません。</p>
 </section>
 
 <section>
@@ -137,18 +137,29 @@ ol.go li{padding:5px 0}
 <li><b>読ませる</b>書き方や考え方を伝える文書</li>
 </ol>
 <p class="small" style="margin-top:8px">上にあるほど強い守り方です。</p>
-<h3>主な特徴と、今の状態</h3>
+<h3>主な特徴</h3>
 <table class="stack"><thead><tr><th>特徴</th><th>何が防げるか</th></tr></thead><tbody>
-<tr><td>プッシュを止める</td><td data-l="防げること">人の知らないうちに外へ出る</td></tr>
+<tr><td>プッシュとmainへのマージを止める</td><td data-l="防げること">人の知らないうちに外へ出る、mainに入る（書き方を変えた抜け道も止める）</td></tr>
+<tr><td>外部の道具（MCP）も止める</td><td data-l="防げること">柵を通らない道具で、プッシュやファイルの書きかえをする</td></tr>
 <tr><td>承認は機械が記録する</td><td data-l="防げること">AIが「承認された」と書いてしまう</td></tr>
 <tr><td>承認した文書を守る</td><td data-l="防げること">決めた仕様が、あとで変わる</td></tr>
 <tr><td>テストを先に書かせる</td><td data-l="防げること">テストのないコードが増える</td></tr>
+<tr><td>テストの設定を変えさせない</td><td data-l="防げること">AIがテストのコマンドを変えて、合否をごまかす</td></tr>
+<tr><td>テストの例外をレビューに出す</td><td data-l="防げること">テストを直したときに、何でも通る形に弱められる</td></tr>
+<tr><td>別のAIの合格がないと進めない</td><td data-l="防げること">作ったAIが、自分の仕事を自分で合格にする</td></tr>
 <tr><td>要望からテストまでつなぐ</td><td data-l="防げること">作り忘れ、頼んでいない機能</td></tr>
 <tr><td>柵がこわれたら止まる</td><td data-l="防げること">故障に気づかず素通りする</td></tr>
-<tr><td>秘密情報・DBを守る</td><td data-l="防げること">鍵がもれる、本物のデータがこわれる</td></tr>
+<tr><td>秘密情報・DBを守る</td><td data-l="防げること">鍵がもれる、本物のデータがこわれる（別名のファイルを使った抜け道も止める）</td></tr>
 <tr><td>リスクを自動で分ける</td><td data-l="防げること">全部を人が見て、時間がかかる</td></tr>
 <tr><td>3回直せなければ止まる</td><td data-l="防げること">AIがずっと直し続ける</td></tr>
 <tr><td>失敗を仕組みに戻す</td><td data-l="防げること">同じ失敗のくり返し</td></tr>
 </tbody></table>
+<h3>柵だけでは守りきれないこと：人にお願いすること</h3>
+<p>柵が止めるのは、手元のAIの操作です。すべての抜け道をふさぐ砂場ではありません。準備のときに、次の3つを人にお願いします。</p>
+<ol class="go">
+<li>GitHubの設定で、リモートのmainを守る（PRとレビューを必須にし、強制プッシュを禁止する）。</li>
+<li>使ってよい外部の道具（MCP）は、人が設定ファイルに名前を足す。</li>
+<li>テストのコマンドなどの設定は、準備のあとは人だけが直す。</li>
+</ol>
 </section>
 </main></body></html>

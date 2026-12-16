@@ -5,14 +5,19 @@
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
+const c = require("./common");
 
 // この柵のプログラム自身の場所（プラグインの本体）。AI はここを書きかえられない。
-const PLUGIN_ROOT = path.resolve(__dirname, "..", "..");
+const PLUGIN_ROOT = c.realPath(path.resolve(__dirname, "..", ".."));
 
-// 比較用に、区切りを / にそろえ、Windows では大文字と小文字を区別しない。
+// 比較用に、区切りを / にそろえ、Windows では大文字と小文字を区別しない（Git Bash の /c/… も C:/… に直す）。
 function norm(p) {
-  const s = path.resolve(p).replace(/\\/g, "/");
-  return process.platform === "win32" ? s.toLowerCase() : s;
+  return c.norm(p);
+}
+
+// ファイル名を、実体のパスにする（シンボリックリンクの別名で柵をすり抜けられないように）。
+function resolveReal(base, p) {
+  return c.realPath(path.resolve(base, c.fromMsys(p)));
 }
 
 function inside(child, parent) {
@@ -25,11 +30,11 @@ function inside(child, parent) {
 
 function loadFenceConfig(projectDir) {
   const file = path.join(projectDir, ".ai-dev", "config.json");
-  if (!fs.existsSync(file)) return { real_db: [], secret_files: [] };
+  if (!fs.existsSync(file)) return { real_db: [], secret_files: [], allowed_mcp: [] };
   // 設定が壊れていたら、例外にして呼び出し側で止める（通さない）。
   const cfg = JSON.parse(fs.readFileSync(file, "utf8"));
   const f = (cfg && cfg.fences) || {};
-  return { real_db: list(f.real_db), secret_files: list(f.secret_files) };
+  return { real_db: list(f.real_db), secret_files: list(f.secret_files), allowed_mcp: list(f.allowed_mcp) };
 }
 
 function list(v) {
@@ -38,9 +43,10 @@ function list(v) {
 
 // --- コマンドの読み取り ---------------------------------------------
 
-// git のあとのオプション（-C 道 / -c 設定 / --xxx）を飛ばして、サブコマンドを見る。
-// "git"・git.exe・パスつきの git も拾う。
-const GIT = String.raw`(?:^|[\s;&|("'\x60/\\])git(?:\.exe)?["']?\s+(?:(?:-C|-c)\s+(?:"[^"]*"|'[^']*'|\S+)\s+|--[\w-]+(?:=\S+)?\s+)*`;
+// git のあとのオプション（-C 道・-C道 / -c 設定 / --git-dir 道・--work-tree 道 / --xxx）を飛ばして、サブコマンドを見る。
+// "git"・git.exe・パスつきの git・引用符でかこんだサブコマンド（git 'push'）も拾う。
+const GIT_OPT = String.raw`(?:(?:-C|-c)\s*(?:"[^"]*"|'[^']*'|\S+)\s+|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env|attr-source)(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)\s+|--[\w-]+(?:=\S+)?\s+|-[pPh]\s+)`;
+const GIT = String.raw`(?:^|[\s;&|("'\x60/\\])git(?:\.exe)?["']?\s+${GIT_OPT}*["']?`;
 
 function gitSub(sub, rest = "", flags = "i") {
   return new RegExp(GIT + sub + String.raw`(?![\w-])` + rest, flags);
@@ -58,8 +64,27 @@ function baseName(token) {
   return parts.length ? parts[parts.length - 1] : token;
 }
 
+// プログラムの中でファイルを書きかえる・消す・動かす書き方（node・python・PowerShell など）。
+const FILE_API = /(writeFile|appendFile|copyFile|cpSync|renameSync|\brename\(|unlink|rmSync|rmdir|createWriteStream|truncateSync|symlink|write_text|write_bytes|shutil\.|os\.(remove|rename|replace|unlink|symlink)|open\([^)]*['"][wax+]|File\.(Write|Open|Delete|Copy|Move|Append|Create)|WriteAll(Text|Bytes|Lines)|AppendAll|\.writelines?\()/i;
 // ファイルを書きかえる・消す・動かす書き方。
-const WRITE_VERB = /(>|\brm\b|\bdel\b|\bmv\b|\bcp\b|\bsed\b|\btee\b|\btruncate\b|\bdd\b|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|Clear-Content|New-Item|\bcopy\b|\bmove\b|\bren(ame)?\b|writeFile|write_text|open\([^)]*['"][wa+])/i;
+const WRITE_VERB = new RegExp(
+  String.raw`(>|\brm\b|\bdel\b|\bmv\b|\bcp\b|\bsed\b|\btee\b|\btruncate\b|\bdd\b|\bln\b|\bmklink\b|\brsync\b|\bxcopy\b|\brobocopy\b|perl\s+-[a-z]*i|Set-Content|Add-Content|Out-File|Remove-Item|Move-Item|Copy-Item|Rename-Item|Clear-Content|New-Item|\bcopy\b|\bmove\b|\bren(ame)?\b|${FILE_API.source})`,
+  "i",
+);
+// 消す書き方（. や * を消すと、成果物も消える）。
+const DELETE_VERB = /(\brm\b|\bdel\b|\brmdir\b|\brd\b|Remove-Item|\bgit(?:\.exe)?\s+clean\b)/i;
+
+// 害のない書き方（2>&1・>/dev/null・2>$null・>nul）は、書きかえとみなさない。
+function dropHarmlessRedirects(text) {
+  return text.replace(/\d*>&\d+|&>\s*\/dev\/null|\d*>>?\s*(?:\/dev\/null|\$null|nul)(?![\w./\\])/gi, " ");
+}
+
+function writes(text) {
+  return WRITE_VERB.test(dropHarmlessRedirects(text));
+}
+
+// コマンドの中で、コードをその場で動かす書き方（node -e・python -c・ヒアドキュメント・パイプでの実行など）。
+const INLINE = /(?:^|[\s;&|(])(?:node|nodejs|deno|bun)(?:\.exe)?\s+(?:[^;&|\n]*\s)?(?:-e|--eval|-p|--print)\b|(?:^|[\s;&|(])python[\d.]*(?:\.exe)?\s+(?:-[a-zA-Z]+\s+)*-[a-zA-Z]*c\b|(?:^|[\s;&|(])(?:perl|ruby)(?:\.exe)?\s+(?:-[a-zA-Z]+\s+)*-[a-zA-Z]*e\b|(?:node|python[\d.]*|ruby|perl|sh|bash|pwsh|powershell)(?:\.exe)?\b[^;&|\n]*<<|\|\s*(?:node|python[\d.]*|ruby|perl|sh|bash|pwsh|powershell)(?:\.exe)?\b|-EncodedCommand\b|\s-enc\s/i;
 
 // --- 秘密のファイル ---------------------------------------------------
 
@@ -113,7 +138,7 @@ function isFenceSetting(abs, projectDir) {
   if (/^\.git\/hooks\//i.test(relLow)) return true;
   if (/^\.github\/workflows\//i.test(relLow)) return true;
   const home = process.env.USERPROFILE || process.env.HOME;
-  if (home && inside(abs, path.join(home, ".claude")) && /settings(\.local)?\.json$/i.test(abs)) return true;
+  if (home && (inside(abs, path.join(home, ".claude")) || inside(abs, c.realPath(path.join(home, ".claude")))) && /settings(\.local)?\.json$/i.test(abs)) return true;
   if (inside(abs, PLUGIN_ROOT)) return true;
   return false;
 }
@@ -158,6 +183,10 @@ const COMMAND_FENCES = [
   {
     re: gitSub("(commit|merge|am|push)", String.raw`(?:\s+\S+)*?\s-n\b`),
     reason: "自動の確認を飛ばす（-n）ことはできません。",
+  },
+  {
+    re: new RegExp(String.raw`(?:^|\s)(?:-c\s*|--config-env[=\s])["']?alias\.|` + GIT + String.raw`config(?![\w-])[^;&|\n]*\balias\.`, "i"),
+    reason: "git の別名（alias）は作れません（止めている命令を、別の名前で動かせてしまうため）。",
   },
   {
     re: /core\.hooksPath|disableAllHooks/i,
@@ -205,31 +234,127 @@ function mergeIntoMain(cmd, projectDir) {
   return /^(main|master)$/.test(r.stdout.trim());
 }
 
-function checkCommand(cmd, projectDir, cfg) {
+// opts.cwd: コマンドを動かす場所（相対のパスの起点）。opts.inline: 中身がそのまま動くコード（REPL）。
+function checkCommand(cmd, projectDir, cfg, opts = {}) {
+  const cwd = opts.cwd || projectDir;
   const text = stripProse(cmd);
-  for (const f of COMMAND_FENCES) if (f.re.test(text)) return f.reason;
-  if (mergeIntoMain(text, projectDir)) return "main へのマージは人だけが行います。";
+  // 引用符で語を分けた書き方（g"i"t 'push'）も、引用符を外して見る。
+  const unquoted = text.replace(/["']/g, "");
+  for (const f of COMMAND_FENCES) if (f.re.test(text) || f.re.test(unquoted)) return f.reason;
+  if (mergeIntoMain(text, projectDir) || mergeIntoMain(unquoted, projectDir)) return "main へのマージは人だけが行います。";
 
   const toks = tokens(text);
+  const real = (t) => (t.length > 1024 ? null : resolveReal(cwd, t));
   if (toks.some((t) => isSecretName(baseName(t), cfg))) return SECRET_REASON;
+  // 別名（シンボリックリンク）が秘密のファイルを指していても止める。
+  if (toks.some((t) => /[\\/.]/.test(t) && real(t) && isSecretName(baseName(real(t)), cfg))) return SECRET_REASON;
   if (secretWouldBeCommitted(text, projectDir, cfg)) return COMMIT_REASON;
 
+  // 本物の DB は、読むことも（cat・sqlite3 .dump など）、書くこともできない（Read と同じ）。
   const dbNames = realDbNames(cfg);
   if (dbNames.length) {
     const touchesDb = toks.some((t) => {
       const b = baseName(t).toLowerCase();
-      return dbNames.some((d) => b === d || b === d + "-wal" || b === d + "-shm" || b === d + "-journal");
+      if (dbNames.some((d) => b === d || b === d + "-wal" || b === d + "-shm" || b === d + "-journal")) return true;
+      return /[\\/.]/.test(t) && real(t) && isRealDb(real(t), cfg, projectDir);
     });
-    if (touchesDb && (/\bsqlite3?\b/i.test(text) || WRITE_VERB.test(text))) return DB_REASON;
+    if (touchesDb) return DB_REASON;
   }
 
-  if (WRITE_VERB.test(text)) {
+  // worktree で動いているときは、本体の設定と成果物も守る。
+  const main = c.mainRoot(projectDir);
+  if (writes(text)) {
     const hit = toks.some((t) => {
       if (!/[\\/.]/.test(t)) return false;
-      return isFenceSetting(path.resolve(projectDir, t), projectDir);
+      const abs = real(t) || path.resolve(cwd, t);
+      return isFenceSetting(abs, projectDir) || (main && isFenceSetting(abs, main));
     });
     if (hit) return SETTING_REASON;
   }
+
+  if (fs.existsSync(path.join(projectDir, ".ai-dev"))) {
+    const r = aiDevCommandReason(text, toks, projectDir, cwd, opts.inline, main);
+    if (r) return r;
+  }
+  return null;
+}
+
+// --- ai-dev の成果物と状態（.ai-dev/ があるプロジェクトだけ） ----------------
+
+const STATE_REASON = "state.json を直接さわらないでください。scripts/state.js を使ってください（承認はフックだけが記録します）。";
+const TEMPLATE_REASON = "テンプレートの原本（.ai-dev/templates）は変更できません。";
+const CONFIG_REASON =
+  ".ai-dev/config.json（test_command・lint_command・coverage_command・coverage_min・fences・risk など）は、setup.js apply で作ったあとは AI は変えられません。変える必要があるときは、人に手で直してもらってください。";
+const AI_DEV_REASON = ".ai-dev/ の中（ai-dev の設定と状態）は、AI は書きかえられません。必要なときは人に聞いてください。";
+const SPECS_REASON =
+  "成果物（specs/）と自動で作るファイル（PATH.md）は、シェルのコマンドでは書きかえられません。成果物は編集ツール（Edit/Write）で書きます（凍結・工程・LOCK の確認が効くように）。自動で作るファイルは scripts（state.js・review.js）が作ります。";
+const INLINE_REASON =
+  "コマンドの中のコード（node -e・python -c・ヒアドキュメント・REPL など）で、ファイルを書きかえることはできません。ファイルは編集ツール（Edit/Write）で書きます（工程・TDD の段階の確認が効くように）。";
+
+// .ai-dev/ の中のどこか（止める理由）。中でなければ null。
+function aiDevKind(rel) {
+  const r = rel.replace(/\\/g, "/");
+  if (!/^\.ai-dev(\/|$)/i.test(r)) return null;
+  if (/^\.ai-dev\/state\.json$/i.test(r)) return STATE_REASON;
+  if (/^\.ai-dev\/templates(\/|$)/i.test(r)) return TEMPLATE_REASON;
+  if (/^\.ai-dev\/config\.json$/i.test(r)) return CONFIG_REASON;
+  return AI_DEV_REASON;
+}
+
+const WORKTREE_REASON =
+  "今は別の作業場所（worktree）で動いているので、本体のフォルダやほかの作業場所のファイルは書けません。自分の作業場所の中のファイルを直してください。本体を直す必要があるときは、報告に書いてください。";
+
+// worktree で動く AI が、自分の作業場所の外（本体と、その下のほかの作業場所）を編集ツールで書こうとしていたら、止める理由を返す。
+function outsideWorktreeReason(target, projectDir) {
+  const main = c.mainRoot(projectDir);
+  if (!main || !target) return null;
+  const abs = resolveReal(projectDir, target);
+  if (inside(abs, projectDir) || !inside(abs, main)) return null;
+  return aiDevKind(path.relative(main, abs)) || WORKTREE_REASON;
+}
+
+// 守る場所（specs/・PATH.md・.ai-dev/）に当たる語なら、止める理由を返す。
+function protectedReason(t, projectDir, cwd) {
+  const raw = c.fromMsys(t).replace(/\\/g, "/");
+  // .ai-dev は、どこから書いても（cd .ai-dev のあとの相対パスや、変数つきのパスでも）止める。
+  if (/(^|\/)\.ai-dev(\/|$)/i.test(raw)) {
+    const m = raw.match(/(?:^|\/)(\.ai-dev(?:\/.*)?)$/i);
+    return aiDevKind(m ? m[1] : ".ai-dev") || AI_DEV_REASON;
+  }
+  for (const base of [cwd, projectDir]) {
+    const rel = path.relative(projectDir, resolveReal(base, t)).replace(/\\/g, "/");
+    if (rel.startsWith("..") || path.isAbsolute(rel)) continue;
+    const kind = aiDevKind(rel);
+    if (kind) return kind;
+    if (/^specs(\/|$)/i.test(rel) || /^PATH\.md$/i.test(rel)) return SPECS_REASON;
+  }
+  return null;
+}
+
+// プロジェクトの本体そのもの（. や *）を消す書き方か。
+function deletesWholeProject(toks, projectDir, cwd) {
+  return toks.some((t) => {
+    if (/^(\*|\.\/\*|\.\\\*|\*\.\*)$/.test(t)) return true;
+    if (!/[\\/.]/.test(t) || t.startsWith("-")) return false;
+    const rel = path.relative(resolveReal(cwd, t), projectDir).replace(/\\/g, "/");
+    return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  });
+}
+
+function aiDevCommandReason(text, toks, projectDir, cwd, inline, main) {
+  const w = writes(text);
+  // git でファイルを戻す・消す書き方も、書きかえとみなす（古い成果物に戻せないように）。
+  const gitTouch = gitSub("(checkout|restore|rm|mv|clean|stash)").test(text);
+  if (w || gitTouch) {
+    for (const t of toks) {
+      const r = protectedReason(t, projectDir, cwd) || (main && protectedReason(t, main, cwd));
+      if (r) return r;
+    }
+  }
+  // git clean -x / -X は、git で管理しない state.json まで消す。
+  if (gitSub("clean", String.raw`[^;&|\n]*\s-[a-zA-Z]*[xX]`, "").test(text)) return STATE_REASON;
+  if (DELETE_VERB.test(text) && (deletesWholeProject(toks, projectDir, cwd) || (main && deletesWholeProject(toks, main, cwd)))) return SPECS_REASON;
+  if ((inline || INLINE.test(text)) && FILE_API.test(text)) return INLINE_REASON;
   return null;
 }
 
@@ -239,8 +364,11 @@ function checkCommand(cmd, projectDir, cfg) {
 // 中でコマンドが動く書き方（$( ) やバッククォート）は、外さない。
 function stripProse(cmd) {
   let text = String(cmd || "");
-  if (gitSub("(commit|tag|merge|notes|stash)").test(text) || /\bgh(\.exe)?\s+(pr|issue|release)\b/i.test(text)) {
-    const flag = String.raw`((?:^|\s)(?:-[a-z]*m|--message|--body|--title|--notes)(?:=|\s*))`;
+  const ownScript = /\b(state|tdd|review)\.js["']?\s/i.test(text);
+  if (gitSub("(commit|tag|merge|notes|stash)").test(text) || /\bgh(\.exe)?\s+(pr|issue|release)\b/i.test(text) || ownScript) {
+    // ai-dev のスクリプトの --reason・--title・--done などは、記録に残す文章（実行されない）。
+    const own = ownScript ? "|--reason|--title|--done|--next|--open|--note|--prevent|--waive" : "";
+    const flag = String.raw`((?:^|\s)(?:-[a-z]*m|--message|--body|--title|--notes${own})(?:=|\s*))`;
     // -m "$(cat <<'EOF' … EOF )" の形
     text = text.replace(new RegExp(flag + String.raw`"\$\(cat <<-?\s*(['"])(\w+)\2\r?\n[\s\S]*?\r?\n\s*\3\r?\n\s*\)"`, "g"), '$1""');
     // PowerShell の @' … '@
@@ -320,12 +448,15 @@ const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 function checkFile(tool, ti, projectDir, cfg) {
   const target = ti.file_path || ti.notebook_path || ti.path;
   if (target && typeof target === "string") {
-    const abs = path.resolve(projectDir, target);
-    if (isSecretPath(abs, cfg, projectDir)) return SECRET_REASON;
+    // 実体のパスで比べる（別名のリンク経由で .env や specs/ を開けないように）。
+    const abs = resolveReal(projectDir, target);
+    if (isSecretPath(abs, cfg, projectDir) || isSecretPath(path.resolve(projectDir, c.fromMsys(target)), cfg, projectDir)) return SECRET_REASON;
     if (EDIT_TOOLS.includes(tool)) {
       if (isRealDb(abs, cfg, projectDir)) return DB_REASON;
       if (isFenceSetting(abs, projectDir)) return SETTING_REASON;
-      if (isFencesSectionChanged(abs, tool, ti, projectDir)) return SETTING_REASON;
+      // .ai-dev/ の中（config.json・state.json・テンプレート・置いたスクリプト）は、AI は書けない。
+      const kind = fs.existsSync(path.join(projectDir, ".ai-dev")) && aiDevKind(path.relative(projectDir, abs));
+      if (kind) return kind;
       // スクリプトの中に止める命令を隠しても止める。
       if (SCRIPT_EXT.test(abs)) {
         const r = checkCommand(newText(ti), projectDir, cfg);
@@ -354,45 +485,53 @@ function newText(ti) {
   return "";
 }
 
-// .ai-dev/config.json は書いてよいが、fences の部分だけは変えられない。
-function isFencesSectionChanged(abs, tool, ti, projectDir) {
-  if (norm(abs) !== norm(path.join(projectDir, ".ai-dev", "config.json"))) return false;
-  const before = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : "{}";
-  let after;
-  if (tool === "Write") after = ti.content || "";
-  else {
-    after = before;
-    const edits = tool === "Edit" ? [ti] : ti.edits || [];
-    for (const e of edits) {
-      if (!e.old_string || !after.includes(e.old_string)) return false; // ツール自身が失敗する
-      after = e.replace_all ? after.split(e.old_string).join(e.new_string || "") : after.replace(e.old_string, () => e.new_string || "");
-    }
+// --- 外部の道具（MCP）と REPL -------------------------------------------
+
+// push・マージの道具は、どのプロジェクトでも止める。
+const MCP_MERGE = /merge|push/i;
+// ai-dev のプロジェクトでは、ファイル・ブランチ・コミットを書きかえる道具も止める（工程と TDD の柵を通らないため）。
+const MCP_WRITE = /(write|edit|create|update|delete|remove|move|rename|upload|patch|put|commit|fork|copy)/i;
+const MCP_FS = /(file|dir|directory|folder|path|branch|commit|ref|tag|content)/i;
+const MCP_REASON =
+  "外部の道具（MCP）での push・マージ・ファイルやブランチの書きかえは、止めています。使う必要があるときは、人が .ai-dev/config.json の fences.allowed_mcp に道具の名前を足してください（リモートの main は、GitHub の Branch Protection でも守ってください）。";
+
+function mcpAllowed(tool, cfg) {
+  return cfg.allowed_mcp.some((a) => tool === a || (a.endsWith("*") && tool.startsWith(a.slice(0, -1))));
+}
+
+function checkMcp(tool, ti, projectDir, cfg) {
+  // パスらしい引数が、秘密のファイルや柵の設定を指していないか。
+  for (const [k, v] of Object.entries(ti || {})) {
+    if (typeof v !== "string" || !/path|file|dir|source|destination|target/i.test(k)) continue;
+    const r = checkFile("Write", { file_path: v }, projectDir, cfg);
+    if (r) return r;
   }
-  let a;
-  let b;
-  try {
-    // リスクの分け方（risk）も、AI がゆるめられないようにする。
-    const pick = (t) => {
-      const j = JSON.parse(t);
-      return [j.fences, j.risk];
-    };
-    b = pick(before);
-    a = pick(after);
-  } catch {
-    return true; // 読めない JSON にする変更は、止める側に倒す
-  }
-  return JSON.stringify(a) !== JSON.stringify(b);
+  if (mcpAllowed(tool, cfg)) return null;
+  const name = tool.split("__").slice(2).join("__") || tool;
+  if (MCP_MERGE.test(name)) return MCP_REASON;
+  if (fs.existsSync(path.join(projectDir, ".ai-dev")) && MCP_WRITE.test(name) && MCP_FS.test(name)) return MCP_REASON;
+  return null;
+}
+
+function replText(ti) {
+  for (const k of ["code", "command", "source", "script", "input"]) if (typeof (ti || {})[k] === "string") return ti[k];
+  return JSON.stringify(ti || {});
 }
 
 // --- 入口 ---------------------------------------------------------------
 
 // フックの入力を見て、止める理由を返す。止めないときは null。
 function check(input, projectDir) {
+  projectDir = c.realPath(projectDir);
   const cfg = loadFenceConfig(projectDir);
   const tool = input.tool_name;
   const ti = input.tool_input || {};
-  if (tool === "Bash" || tool === "PowerShell") return checkCommand(ti.command, projectDir, cfg);
+  const cwd = input.cwd ? c.realPath(input.cwd) : projectDir;
+  if (tool === "Bash" || tool === "PowerShell") return checkCommand(ti.command, projectDir, cfg, { cwd });
+  // REPL（Code Mode）の中身は、その場で動くコードとして、コマンドと同じ柵を通す。
+  if (tool === "REPL") return checkCommand(replText(ti), projectDir, cfg, { cwd, inline: true });
+  if (tool.startsWith("mcp__")) return checkMcp(tool, ti, projectDir, cfg);
   return checkFile(tool, ti, projectDir, cfg);
 }
 
-module.exports = { check, checkCommand, isSecretName, PLUGIN_ROOT };
+module.exports = { check, checkCommand, outsideWorktreeReason, isSecretName, aiDevKind, PLUGIN_ROOT, STATE_REASON, CONFIG_REASON };

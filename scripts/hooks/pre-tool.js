@@ -26,7 +26,9 @@ async function main() {
   let root = null;
   try {
     root = c.findProjectRoot(input.cwd);
-    const projectDir = root || path.resolve(process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
+    // 実体のパスで比べる（シンボリックリンクや Windows の短い名前で、場所の判定がずれないように）。
+    if (root) root = c.realPath(root);
+    const projectDir = root || c.realPath(process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
     const reason = fences.check(input, projectDir);
     if (reason) deny(reason);
     if (!root) return;
@@ -35,6 +37,8 @@ async function main() {
     if (tool === "AskUserQuestion") return checkApprovalQuestion(root, input, ti);
     if (tool === "Bash" || tool === "PowerShell") return checkCommand(ti.command || "", input);
     if (EDIT_TOOLS.includes(tool)) {
+      const outside = fences.outsideWorktreeReason(ti.file_path || ti.notebook_path, root);
+      if (outside) deny(outside);
       // レビューの判定は、実装を書いた本人（進行役・implement の担当）には書かせない。
       if (/(^|[\\/])(review-verdict|ai-review)\.md$/i.test(ti.file_path || "")) {
         if (!/(^|:)review$/.test(input.agent_type || "")) deny("review-verdict.md は、レビューする AI（ai-dev:review）だけが書けます。");
@@ -164,17 +168,20 @@ function checkCommand(cmd, input) {
 function checkEdit(root, tool, ti) {
   const target = ti.file_path || ti.notebook_path;
   if (!target) return;
-  const abs = path.resolve(root, target);
+  // 実体のパスで比べる（別名のリンク経由で specs/ や .ai-dev/ を書けないように）。
+  const abs = c.realPath(path.resolve(root, c.fromMsys(target)));
   const p = c.paths(root);
-  if (c.norm(abs) === c.norm(p.state)) {
+  const rel = c.relFromRoot(root, abs);
+  if (c.norm(abs) === c.norm(p.state) || /^\.ai-dev\/state\.json$/i.test(rel)) {
     deny("state.json を直接編集しないでください。scripts/state.js を使ってください（承認はフックだけが記録します）。");
   }
   if (c.norm(abs).startsWith(c.norm(p.templates) + "/")) deny("テンプレートの原本（.ai-dev/templates）は変更できません。");
-  if (c.norm(abs) === c.norm(p.pathMd)) deny("PATH.md は state.json から自動で作られます。編集しないでください。");
+  // .ai-dev/ の中には、AI はファイルを置けない（スクリプトを置いて node で動かす、という抜け道を防ぐ）。
+  if (/^\.ai-dev(\/|$)/i.test(rel)) deny(fences.aiDevKind(rel));
+  if (c.norm(abs) === c.norm(p.pathMd) || /^PATH\.md$/i.test(rel)) deny("PATH.md は state.json から自動で作られます。編集しないでください。");
 
-  if (/^specs\/\d{3}-[^/]+\/(trace|acceptance|review-checks|amendments)\.md$/i.test(c.relFromRoot(root, abs))) deny("trace.md・acceptance.md・review-checks.md・amendments.md は自動で作られます。編集しないでください。");
+  if (/^specs\/\d{3}-[^/]+\/(trace|acceptance|review-checks|amendments)\.md$/i.test(rel)) deny("trace.md・acceptance.md・review-checks.md・amendments.md は自動で作られます。編集しないでください。");
 
-  const rel = c.relFromRoot(root, abs);
   const um = rel.match(/^specs\/(\d{3}-[^/]+)\/(ui|design)\.md$/i);
   const ud = rel.match(/^specs\/(\d{3}-[^/]+)\/(ui|design)\/.+/i);
   if (um || ud) return checkUiEdit(root, tool, ti, abs, (um || ud)[1], um ? `${um[2].toLowerCase()}.md` : null);
@@ -213,23 +220,33 @@ function checkUiEdit(root, tool, ti, abs, id, docName) {
   if (!r.ok) deny(r.reason);
 }
 
-// 実装の工程: TDD の段階に合わないファイル編集を止める。
+// 製品コードとテストの編集を、工程と TDD の段階に合わせて止める。
+//   作業中の機能があって、実装の工程（作業中）でない → 書けない
 //   タスクを始めていない → どのコードも書けない / red → テストだけ / green・refactor → テスト以外だけ
 function checkTddEdit(root, abs) {
   const rel = c.relFromRoot(root, abs);
-  if (rel.startsWith("..") || tdd.isIgnored(rel)) return;
+  if (rel.startsWith("..") || path.isAbsolute(rel) || tdd.isIgnored(rel)) return;
   const state = c.loadState(root);
   const f = state.current && state.features[state.current];
-  if (f && ["review", "acceptance"].includes(f.phase) && f.status === "in_progress") {
+  // 作業中の機能がない（または完了した）ときは、工程の外なので止めない。
+  if (!f || f.status === "done") return;
+  if (["review", "acceptance"].includes(f.phase) && f.status === "in_progress") {
     deny(`今は${c.PHASE_LABELS[f.phase]}の工程です。コードとテストは直せません。直す必要があるなら、指摘に書き、人が「差し戻し」を選んだあとに implement で直します。`);
   }
-  if (!f || f.phase !== "implement" || f.status !== "in_progress" || !f.tdd) return;
+  if (f.phase !== "implement" || f.status !== "in_progress") {
+    deny(`今は${c.PHASE_LABELS[f.phase] || f.phase}の工程（${c.statusLabel(f.status)}）です。製品コードとテスト（${rel}）は、実装の工程を始めてから（state.js start）書きます。成果物は specs/、メモは docs/ に書いてください。`);
+  }
+  if (!f.tdd) deny("TDD の記録がありません。state.js start で実装の工程を始め直してください。");
   const id = tdd.activeTask(f);
   if (!id) deny("実装の工程では、タスクを始めてからコードを書きます。node tdd.js status で着手できるタスクを確かめ、node tdd.js start <タスクID> で始めてください。");
   if (f.tdd[id].stuck) deny(`${id} は3回続けて失敗したので止まっています。[retry:${c.featureNumber(state.current)}] の質問で、人に聞いてください。`);
   const step = f.tdd[id].step;
   const task = tdd.allTasks(root, state.current, f).find((t) => t.id === id);
   const isTest = tdd.isTestFile(rel, task ? task.testFiles : []);
+  // conftest.py はテストの土台。tasks.md の「テストのファイル」に書いたタスクの red の段階でだけ直せる（green でモンキーパッチしてテストを弱めないように）。
+  if (tdd.isConftest(rel) && !(task && task.testFiles.some((t) => t.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase() === rel.toLowerCase()))) {
+    deny(`${rel} はテストの土台なので、ふだんは編集できません。必要なら、tasks.md の「テストのファイル」に書いた（または add-fix --test で指定した）タスクの red の段階で直します。`);
+  }
   if (step === "red" && !isTest) {
     deny(`${id} は red の段階です。今はテストだけを書きます（${rel} は製品コードです）。テストが失敗することを node tdd.js red で確かめてから、green で製品コードを書きます。`);
   }

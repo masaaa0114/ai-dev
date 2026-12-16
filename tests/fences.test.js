@@ -344,15 +344,17 @@ test("柵を切る: 2 止めない", () => {
   assert.equal(denied(root, "claude plugin list"), false);
 });
 
-test("柵を切る: 2 config.json は書けるが、fences の部分だけは変えられない", () => {
+test("柵を切る: 2 config.json は AI が書けない（fences を保っても・test_command だけでも。直すのは人）", () => {
   const root = project({ real_db: ["data/app.db"] });
   const file = path.join(root, ".ai-dev", "config.json");
   const keep = run(root, "Write", { file_path: file, content: JSON.stringify({ test_command: "pytest", fences: { real_db: ["data/app.db"] } }) });
-  assert.equal(keep.denied, false);
+  assert.equal(keep.denied, true);
+  assert.match(keep.reason, /人/);
   const drop = run(root, "Write", { file_path: file, content: JSON.stringify({ test_command: "pytest" }) });
   assert.equal(drop.denied, true);
   const edit = run(root, "Edit", { file_path: file, old_string: "data/app.db", new_string: "x.db" });
   assert.equal(edit.denied, true);
+  assert.equal(run(root, "Read", { file_path: file }).denied, false, "読むのはよい");
 });
 
 test("柵を切る: 3 すり抜けも止める", () => {
