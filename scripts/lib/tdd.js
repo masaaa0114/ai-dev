@@ -17,7 +17,8 @@ const STEP_LABELS = {
 };
 
 // 製品コード・テストのどちらでもないもの（成果物・設定・状態）。
-const IGNORED = [/^\.ai-dev\//, /^specs\//, /^docs\//, /^\.claude\//, /^\.git\//, /^PATH\.md$/];
+// Windows では大文字と小文字を区別しないので、/i で比べる。
+const IGNORED = [/^\.ai-dev\//i, /^specs\//i, /^docs\//i, /^\.claude\//i, /^\.git\//i, /^PATH\.md$/i];
 const TEST_PATTERNS = [
   /(^|\/)(tests?|__tests__)\//i,
   /(^|\/)test_[^/]+$/i,
@@ -37,9 +38,14 @@ function isIgnored(rel) {
 // tasks.md の「テストのファイル」に書かれたものも、テストとして扱う。
 function isTestFile(rel, extra = []) {
   const r = normRel(rel);
-  // conftest.py は共有の補助（fixture）で、tests/ の下にあってもテスト本体ではない。green・refactor で足せるようにする。
-  if (/(^|\/)conftest\.py$/i.test(r)) return extra.map(normRel).includes(r);
+  // conftest.py はテストの土台（fixture・モンキーパッチ）なので、テストとして扱う（green・refactor で書きかえると、テストを弱められるため）。
+  // 編集できるのは、tasks.md の「テストのファイル」に書かれたときの red の段階だけ（pre-tool.js が止める）。
+  if (isConftest(r)) return true;
   return TEST_PATTERNS.some((re) => re.test(r)) || extra.map(normRel).includes(r);
+}
+
+function isConftest(rel) {
+  return /(^|\/)conftest\.py$/i.test(normRel(rel));
 }
 
 // tasks.md の表から、タスクの一覧を読み取る。
@@ -123,13 +129,43 @@ function changed(before, after) {
   return out.sort();
 }
 
+// 全タスクの「テストのファイル」（tasks.md と修正タスク）。テストの置き場所が決まりと違うものも、テストとして数えるため。
+function extraTests(root, featureId, f) {
+  return [...new Set(allTasks(root, featureId, f).flatMap((t) => t.testFiles || []))];
+}
+
+// 出力の全文を残す上限（これより長いときは、最後のほうを残す）。
+const OUT_MAX = 4 * 1024 * 1024;
+
 function runCommand(root, cmd) {
   const r = spawnSync(cmd, { cwd: root, shell: true, encoding: "utf8", timeout: 10 * 60 * 1000, maxBuffer: 64 * 1024 * 1024 });
   const text = `${r.stdout || ""}${r.stderr || ""}`.trimEnd();
+  // tail は画面に見せる最後の 30 行。カバレッジの表などを読むときは out（全文）を使う。
   const tail = text.split(/\r?\n/).slice(-30).join("\n");
+  const out = text.length > OUT_MAX ? text.slice(-OUT_MAX) : text;
   // コマンドがない（127）・Windows でコマンドが見つからない（9009 / 'is not recognized'）は、テストの失敗ではない。
   const broken = !!r.error || r.status === 127 || r.status === 9009 || /is not recognized as an internal or external command|command not found/i.test(text);
-  return { code: r.status, tail, broken, error: r.error ? String(r.error.message) : null };
+  return { code: r.status, tail, out, broken, error: r.error ? String(r.error.message) : null };
+}
+
+// TDD の決まりの例外を使った記録（back・reset-base・red の免除・back のあとの red）。レビューで人と AI が確かめる。
+const EXCEPTION_EVENTS = {
+  back: "red に戻した（back）",
+  "reset-base": "製品コードの基準を取り直した（reset-base）",
+  "red-waived": "red を免除した（--waive）",
+  "red-after-back": "back のあと、最初から通るテストで red を記録した",
+};
+
+function exceptions(f) {
+  const out = [];
+  for (const id of Object.keys((f && f.tdd) || {}).sort()) {
+    for (const h of f.tdd[id].history || []) {
+      if (!EXCEPTION_EVENTS[h.event]) continue;
+      const files = [...(h.tests || []), ...(h.files || [])];
+      out.push({ task: id, event: h.event, label: EXCEPTION_EVENTS[h.event], reason: h.reason || "", at: h.at || "", files });
+    }
+  }
+  return out;
 }
 
 module.exports = {
@@ -137,6 +173,9 @@ module.exports = {
   STEP_LABELS,
   isIgnored,
   isTestFile,
+  isConftest,
+  extraTests,
+  exceptions,
   parseTasks,
   allTasks,
   syncState,

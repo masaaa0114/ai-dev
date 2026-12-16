@@ -54,9 +54,32 @@ function migrateState(state) {
   return state;
 }
 
-// .ai-dev/ があるフォルダをプロジェクトの本体とみなす。なければ null（ai-dev を使っていないプロジェクト）。
-function findProjectRoot(startDir) {
-  let dir = path.resolve(process.env.CLAUDE_PROJECT_DIR || startDir || process.cwd());
+// Windows の Git Bash の書き方（/c/dev/x・/cygdrive/c/dev/x）を、C:/dev/x に直す。ほかの OS ではそのまま。
+function fromMsys(p) {
+  const s = String(p == null ? "" : p);
+  if (process.platform !== "win32") return s;
+  const m = s.match(/^\/(?:cygdrive\/)?([a-zA-Z])(?=\/|$)(.*)$/);
+  return m ? `${m[1].toUpperCase()}:${m[2] || "/"}` : s;
+}
+
+// 実体のパス（シンボリックリンクや短い名前をたどった先）。まだないファイルは、ある親までさかのぼって実体を求め、残りをつなぐ。
+function realPath(p) {
+  let cur = path.resolve(fromMsys(p));
+  const rest = [];
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync.native(cur), ...rest);
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur) return path.resolve(fromMsys(p));
+      rest.unshift(path.basename(cur));
+      cur = parent;
+    }
+  }
+}
+
+function walkUp(start) {
+  let dir = path.resolve(fromMsys(start));
   for (;;) {
     if (fs.existsSync(path.join(dir, ".ai-dev"))) return dir;
     const parent = path.dirname(dir);
@@ -65,16 +88,54 @@ function findProjectRoot(startDir) {
   }
 }
 
+// .ai-dev/ があるフォルダをプロジェクトの本体とみなす。なければ null（ai-dev を使っていないプロジェクト）。
+// 作業の場所（startDir）からさかのぼるのが先。見つからなければ CLAUDE_PROJECT_DIR を使う
+// （isolation: "worktree" のサブエージェントは、本体の下の別のフォルダで動くため）。
+function findProjectRoot(startDir) {
+  const found = walkUp(startDir || process.cwd());
+  if (found) return found;
+  return process.env.CLAUDE_PROJECT_DIR ? walkUp(process.env.CLAUDE_PROJECT_DIR) : null;
+}
+
+// state.json を置く場所。worktree（.claude/worktrees/ の下など）には state.json がない（git で管理しない）ので、
+// 本体（CLAUDE_PROJECT_DIR）の state.json を共有する。
+function stateRoot(root) {
+  if (fs.existsSync(path.join(root, ".ai-dev", "state.json"))) return root;
+  const env = process.env.CLAUDE_PROJECT_DIR;
+  if (!env) return root;
+  const main = walkUp(env);
+  if (main && norm(main) !== norm(root) && norm(root).startsWith(norm(main) + "/") && fs.existsSync(path.join(main, ".ai-dev", "state.json"))) return main;
+  return root;
+}
+
+// root が別の作業場所（git worktree）なら、その本体のフォルダを返す。本体そのものなら null。
+// worktree の .git は「gitdir: <本体>/.git/worktrees/<名前>」と書かれたファイルなので、そこから本体が分かる。
+// .git から分からないときは、CLAUDE_PROJECT_DIR の下にあるかで見分ける。
+function mainRoot(root) {
+  const usable = (dir) => dir && norm(dir) !== norm(root) && fs.existsSync(path.join(dir, ".ai-dev"));
+  const git = path.join(root, ".git");
+  if (fs.existsSync(git) && fs.statSync(git).isFile()) {
+    const m = fs.readFileSync(git, "utf8").match(/^gitdir:\s*(.+?)\s*$/m);
+    const dir = m && path.resolve(root, m[1]).replace(/\\/g, "/").match(/^(.+)\/\.git\/worktrees\/[^/]+$/);
+    if (dir && usable(dir[1])) return realPath(dir[1]);
+  }
+  const env = process.env.CLAUDE_PROJECT_DIR && walkUp(process.env.CLAUDE_PROJECT_DIR);
+  if (!usable(env)) return null;
+  const main = realPath(env);
+  return norm(realPath(root)).startsWith(norm(main) + "/") ? main : null;
+}
+
 function paths(root) {
   const aiDev = path.join(root, ".ai-dev");
+  const home = stateRoot(root);
   return {
     root,
     aiDev,
-    state: path.join(aiDev, "state.json"),
+    state: path.join(home, ".ai-dev", "state.json"),
     config: path.join(aiDev, "config.json"),
     templates: path.join(aiDev, "templates"),
     specs: path.join(root, "specs"),
-    pathMd: path.join(root, "PATH.md"),
+    pathMd: path.join(home, "PATH.md"),
   };
 }
 
@@ -92,11 +153,38 @@ function loadState(root) {
 }
 
 // state.json を書くのは、この関数だけ。書くたびに PATH.md も作り直す。
+// 同じフォルダの一時ファイルに書いてから置きかえる（途中で止まったり、同時に書いたりしても、壊れた JSON を残さない）。
 function saveState(root, state) {
   const p = paths(root);
-  fs.mkdirSync(p.aiDev, { recursive: true });
-  fs.writeFileSync(p.state, JSON.stringify(state, null, 2) + "\n");
-  fs.writeFileSync(p.pathMd, renderPathMd(state));
+  fs.mkdirSync(path.dirname(p.state), { recursive: true });
+  writeAtomic(p.state, JSON.stringify(state, null, 2) + "\n");
+  writeAtomic(p.pathMd, renderPathMd(state));
+}
+
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function writeAtomic(file, text) {
+  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`);
+  fs.writeFileSync(tmp, text);
+  // Windows では、ほかのプロセスが開いている間は置きかえに失敗することがあるので、少し待って何度か試す。
+  for (let i = 0; ; i++) {
+    try {
+      fs.renameSync(tmp, file);
+      return;
+    } catch (err) {
+      if (i >= 20 || !["EPERM", "EBUSY", "EACCES"].includes(err.code)) {
+        try {
+          fs.unlinkSync(tmp);
+        } catch {
+          // 消せなくても、元のエラーを伝える
+        }
+        throw err;
+      }
+      sleepMs(25);
+    }
+  }
 }
 
 function loadConfig(root) {
@@ -115,12 +203,12 @@ function prevPhase(phase) {
 
 // 比較用に、区切りを / にそろえ、Windows では大文字と小文字を区別しない。
 function norm(p) {
-  const s = path.resolve(p).replace(/\\/g, "/");
+  const s = path.resolve(fromMsys(p)).replace(/\\/g, "/");
   return process.platform === "win32" ? s.toLowerCase() : s;
 }
 
 function relFromRoot(root, file) {
-  return path.relative(root, path.resolve(root, file)).replace(/\\/g, "/");
+  return path.relative(root, path.resolve(root, fromMsys(file))).replace(/\\/g, "/");
 }
 
 // specs/001-xxx/<工程のファイル> なら { featureId, phase } を返す。
@@ -186,6 +274,11 @@ module.exports = {
   uiPending,
   featureFile,
   findProjectRoot,
+  stateRoot,
+  mainRoot,
+  fromMsys,
+  realPath,
+  writeAtomic,
   paths,
   loadState,
   saveState,

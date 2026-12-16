@@ -13,7 +13,7 @@ const PATH_RULES = [
   ["外部サービスとのやりとり", /webhook|api[_-]?client|(^|\/)external\//i],
   ["動かす環境・自動の確認の設定", /(^|\/)(Dockerfile|docker-compose[^/]*|Makefile)$|(^|\/)\.github\/|\.(ya?ml|toml|ini)$/i],
   ["新しい部品の追加・大きな版上げ", /(^|\/)(package(-lock)?\.json|requirements[^/]*\.txt|pyproject\.toml|go\.mod|Cargo\.toml|Gemfile)$/i],
-  ["AI の設定・ルール・フック・外部の道具", /(^|\/)(CLAUDE|AGENTS|REVIEW)\.md$|(^|\/)(\.claude|\.claude-plugin|hooks|agents|skills)\/|(^|\/)\.mcp\.json$/i],
+  ["AI の設定・ルール・フック・外部の道具", /(^|\/)(CLAUDE|AGENTS|REVIEW)\.md$|(^|\/)(\.claude|\.claude-plugin|\.ai-dev|hooks|agents|skills)\/|(^|\/)\.mcp\.json$/i],
 ];
 const TEXT_RULES = [
   ["ログイン・権限", /認証|ログイン|権限|password/i],
@@ -23,7 +23,8 @@ const TEXT_RULES = [
   ["外部サービスとのやりとり", /外部サービス|\bfetch\(|\brequests\.(get|post)/i],
 ];
 const MANY_FILES = 10;
-const NOT_CODE = /^(specs|docs|\.ai-dev)\/|^PATH\.md$/;
+// 成果物と文書はコードではない。.ai-dev/（config.json のテストのコマンドなど）は、変えると確認がゆるむので、高リスクとして数える。
+const NOT_CODE = /^(specs|docs)\/|^PATH\.md$/;
 
 function git(root, ...args) {
   return spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -34,7 +35,7 @@ function diffSinceMain(root) {
   const base = ["main", "master"].find((b) => git(root, "rev-parse", "--verify", "-q", b).status === 0);
   if (!base) return null;
   const names = git(root, "-c", "core.quotepath=false", "diff", "--name-only", `${base}...HEAD`);
-  const body = git(root, "diff", "-U0", `${base}...HEAD`, "--", ".", ":(exclude)specs", ":(exclude)docs", ":(exclude).ai-dev", ":(exclude)PATH.md");
+  const body = git(root, "diff", "-U0", `${base}...HEAD`, "--", ".", ":(exclude)specs", ":(exclude)docs", ":(exclude)PATH.md");
   if (names.status !== 0 || body.status !== 0) return null;
   return {
     files: names.stdout.split("\n").filter((x) => x && !NOT_CODE.test(x)),

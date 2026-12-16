@@ -166,7 +166,8 @@ test("state.json・テンプレートの原本・PATH.md は直接さわれな�
   assert.equal(edit(".ai-dev/state.json"), true);
   assert.equal(edit(".ai-dev/templates/request.md"), true);
   assert.equal(edit("PATH.md"), true);
-  assert.equal(edit("src/app.py"), false);
+  assert.equal(edit("docs/notes.md"), false);
+  assert.equal(edit("src/app.py"), true, "要望書の工程では、製品コードは書けない");
   const bash = (command) => h.hook(root, "pre-tool.js", { tool_name: "Bash", tool_input: { command } }).denied;
   assert.equal(bash("echo '{}' > .ai-dev/state.json"), true);
   assert.equal(bash("cat .ai-dev\\state.json"), true);

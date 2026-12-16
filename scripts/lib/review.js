@@ -154,7 +154,7 @@ function runChecks(root, featureId, f, config) {
   const min = Number(config.coverage_min);
   if (config.coverage_command) {
     const r = tdd.runCommand(root, config.coverage_command);
-    const pct = r.broken ? null : parseCoverage(r.tail);
+    const pct = r.broken ? null : parseCoverage(r.out || r.tail);
     if (r.broken || r.code !== 0) errors.push(`カバレッジの計測コマンドが失敗しました:\n${r.tail}`);
     else if (pct === null) warnings.push("カバレッジの数値を出力から読み取れませんでした。");
     else if (Number.isFinite(min) && pct < min) errors.push(`カバレッジが足りません: ${pct}% （基準 ${min}%）`);
@@ -162,9 +162,7 @@ function runChecks(root, featureId, f, config) {
   } else warnings.push("coverage_command が未設定のため、カバレッジは未計測です。");
 
   // 5. AC とテストの対応。
-  const snap = tdd.snapshot(root, []);
-  const testText = Object.keys(snap.tests).map((p) => ({ p, t: fs.readFileSync(path.join(root, p), "utf8") }));
-  const acs = listAcs(root, featureId).map((ac) => ({ ...ac, tests: testText.filter((x) => c.mentionsId(x.t, ac.id)).map((x) => x.p) }));
+  const acs = acsWithTests(root, featureId, f);
   for (const ac of acs) if (!ac.manual && ac.tests.length === 0) errors.push(`${ac.id} を確かめるテストがありません（テスト名か本文に AC の ID が入っているテスト）`);
 
   // 6. 指摘。
@@ -174,7 +172,18 @@ function runChecks(root, featureId, f, config) {
   const others = findings.filter((x) => x.severity !== "blocker" && unresolved(x));
   if (others.length) warnings.push(`未解決の指摘（blocker 以外）: ${others.map((x) => x.id).join("・")}`);
 
-  return { errors, warnings, info, acs, findings };
+  // 7. TDD の例外（back・reset-base・免除）。テストを弱めていないかを、レビューで確かめる。
+  const exceptions = tdd.exceptions(f);
+  if (exceptions.length) warnings.push(`TDD の例外を使ったタスクがあります（${[...new Set(exceptions.map((x) => x.task))].join("・")}）。テストが弱められていないかを確かめてください（下の「TDD の例外の記録」）。`);
+
+  return { errors, warnings, info, acs, findings, exceptions };
+}
+
+// AC ごとに、ID が入っているテストのファイル。tasks.md の「テストのファイル」に書いた、決まりと違う置き場所のテストも数える。
+function acsWithTests(root, featureId, f) {
+  const snap = tdd.snapshot(root, tdd.extraTests(root, featureId, f));
+  const testText = Object.keys(snap.tests).map((p) => ({ p, t: fs.readFileSync(path.join(root, p), "utf8") }));
+  return listAcs(root, featureId).map((ac) => ({ ...ac, tests: testText.filter((x) => c.mentionsId(x.t, ac.id)).map((x) => x.p) }));
 }
 
 function renderChecksMd(featureId, sha, r) {
@@ -199,6 +208,18 @@ function renderChecksMd(featureId, sha, r) {
     "| AC | 確認方法 | テストのファイル |",
     "| --- | --- | --- |",
     ...r.acs.map((a) => `| ${a.id} | ${a.manual ? MANUAL : AUTO} | ${a.manual && a.tests.length === 0 ? "—" : a.tests.join("<br>") || "なし"} |`),
+    "",
+    "## TDD の例外の記録（レビューで確かめる）",
+    "",
+    ...((r.exceptions || []).length
+      ? [
+          "back・reset-base・red の免除を使ったタスクです。テストが弱められていないか（何でも通る形になっていないか）を、差分で確かめてください。",
+          "",
+          "| タスク | したこと | 理由 | ファイル | 日時 |",
+          "| --- | --- | --- | --- | --- |",
+          ...r.exceptions.map((x) => `| ${x.task} | ${x.label} | ${(x.reason || "—").replace(/\|/g, "\\|")} | ${x.files.join("<br>") || "—"} | ${x.at.slice(0, 16)} |`),
+        ]
+      : ["なし"]),
   ];
   return lines.join("\n") + "\n";
 }
@@ -283,9 +304,7 @@ function recordVerify(root, featureId, f, itemId, result, note) {
 
 // 受け入れの証跡。specs/<機能ID>/acceptance.md を作る。
 function writeAcceptance(root, featureId, f) {
-  const snap = tdd.snapshot(root, []);
-  const testText = Object.keys(snap.tests).map((p) => ({ p, t: fs.readFileSync(path.join(root, p), "utf8") }));
-  const acs = listAcs(root, featureId).map((ac) => ({ ...ac, tests: testText.filter((x) => c.mentionsId(x.t, ac.id)).map((x) => x.p) }));
+  const acs = acsWithTests(root, featureId, f);
   const rc = f.review_check || {};
   const auto = acs.filter((a) => !a.manual);
   const manual = acs.filter((a) => a.manual);
@@ -330,4 +349,4 @@ function writeAcceptance(root, featureId, f) {
   return { dest, auto, manual, visual, bad: auto.filter((a) => a.tests.length === 0) };
 }
 
-module.exports = { acceptanceItems, recordVerify, approvalBlocker, AUTO, MANUAL, listAcs, listVisualChecks, listFindings, unresolved, runChecks, recordChecks, checkFresh, writeAcceptance, parseCoverage, headSha, dirtyFiles };
+module.exports = { acsWithTests, renderChecksMd, acceptanceItems, recordVerify, approvalBlocker, AUTO, MANUAL, listAcs, listVisualChecks, listFindings, unresolved, runChecks, recordChecks, checkFresh, writeAcceptance, parseCoverage, headSha, dirtyFiles };

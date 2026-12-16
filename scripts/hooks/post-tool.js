@@ -17,11 +17,11 @@ async function main() {
   if (!root) return;
   try {
     const ti = input.tool_input || {};
-    const answers = (input.tool_response && input.tool_response.answers) || ti.answers || {};
+    const answers = extractAnswers(input);
     const state = c.loadState(root);
     const notes = [];
     for (const q of ti.questions || []) {
-      const answer = answers[q.question];
+      const answer = pickAnswer(answers, q);
       if (typeof answer !== "string") continue;
       const retry = (q.question || "").match(RETRY_MARK);
       if (retry) {
@@ -43,6 +43,45 @@ async function main() {
   } catch (err) {
     logError(root, err);
   }
+}
+
+// 人の答えを集める。answers（質問の文 → 答え）のほか、答えが文章で返る形
+// （tool_response が文字列、または response・result・content に "質問"="答え" が並ぶ）も読む。
+// 文章の中の "質問"="答え" の形だけを読み、それ以外の文章を答えとはみなさない。
+function extractAnswers(input) {
+  const ti = input.tool_input || {};
+  const tr = input.tool_response;
+  const out = {};
+  const merge = (obj) => {
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return;
+    for (const [k, v] of Object.entries(obj)) if (!(k in out)) out[k] = v;
+  };
+  if (tr && typeof tr === "object") merge(tr.answers);
+  const texts = [];
+  if (typeof tr === "string") texts.push(tr);
+  if (tr && typeof tr === "object") {
+    for (const k of ["response", "result", "content", "text"]) {
+      const v = tr[k];
+      if (typeof v === "string") texts.push(v);
+      else if (Array.isArray(v)) for (const x of v) if (x && typeof x.text === "string") texts.push(x.text);
+    }
+  }
+  for (const t of texts) {
+    for (const m of t.matchAll(/"((?:[^"\\]|\\.)+)"\s*=\s*"((?:[^"\\]|\\.)*)"/g)) {
+      if (!(m[1] in out)) out[m[1]] = m[2];
+    }
+  }
+  merge(ti.answers);
+  return out;
+}
+
+// 質問の文で引く（見つからなければ header）。複数選択の答え（配列）は、最初の1つを使う。
+function pickAnswer(answers, q) {
+  let a = answers[q.question];
+  if (a === undefined && q.header) a = answers[q.header];
+  if (Array.isArray(a)) a = a.find((x) => typeof x === "string");
+  if (a && typeof a === "object" && typeof a.label === "string") a = a.label;
+  return typeof a === "string" ? a : undefined;
 }
 
 // 確認役の AI が判定を書いたら、その内容を記録する。
@@ -193,9 +232,14 @@ function applyRewind(root, state, num, answer) {
 }
 
 // 人の答え（選択肢のラベル、または Other に打った文字）を分類する。打ち間違い・表記ゆれ（「差戻」「差戻し」「差し戻す」「中断」など）も受け付ける。
+// 「承認」は、はっきり承認と言い切った答えだけを受け付ける。打ち消し（承認しない）や条件つき（承認しますが…）は other にして、状態を変えない。
+const APPROVED = /^承認(します|する|です|でお願いします)?([（(](推奨|おすすめ|Recommended)[）)])?[。．.！!]*$/i;
+const NEGATED = /^(差し?戻[しさ]?|戻さ|却下|一時中断|中断)(は|を)?(し|でき|出来)?(ない|ません|不可|不要)/;
+
 function classify(answer) {
   const a = answer.trim().replace(/\s+/g, "");
-  if (a.startsWith("承認")) return "approve";
+  if (APPROVED.test(a)) return "approve";
+  if (NEGATED.test(a)) return "other";
   if (/^(差し?戻し?|差し?戻す|戻す|却下|reject)/i.test(a)) return "reject";
   if (/^(一時中断|中断|ちゅうだん)/.test(a)) return "pause";
   if (a.startsWith("修正")) return "revise";

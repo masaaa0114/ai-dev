@@ -99,12 +99,13 @@ function runTests(ctx, label) {
   return r;
 }
 
+// 段階をコミットする。失敗したら、ここで止まる（段階を進める前に呼ぶので、段階も失敗の回数も変わらない）。
 function commit(ctx, message) {
-  const add = spawnSync("git", ["add", "-A"], { cwd: ctx.root, encoding: "utf8" });
-  const g = spawnSync("git", ["commit", "-q", "--allow-empty", "-m", message], { cwd: ctx.root, encoding: "utf8" });
-  if (add.status !== 0 || g.status !== 0) {
-    const why = `${g.stdout || ""}${g.stderr || ""}`.trim();
-    return /nothing to commit|no changes added/i.test(why) ? "変更がないのでコミットしませんでした。" : `コミットできませんでした: ${why}`;
+  for (const args of [["add", "-A"], ["commit", "-q", "--allow-empty", "-m", message]]) {
+    const g = spawnSync("git", args, { cwd: ctx.root, encoding: "utf8" });
+    if (g.status === 0) continue;
+    const why = `${g.stdout || ""}${g.stderr || ""}`.trim() || (g.error && g.error.message) || "理由は表示されませんでした";
+    fail(`検証は通りましたが、コミットできませんでした（git ${args[0]}）。段階は進めていません。\n${why}\n原因を直してから、同じ命令をもう一度実行してください。コミット前の自動の確認は飛ばせません。直し方が分からないとき（失敗するテストがあるとコミットできない設定など）は、人に聞いてください。`);
   }
   return `コミットしました: ${message}`;
 }
@@ -175,21 +176,21 @@ function cmdRed(ctx, args) {
   if (r.code === 0 && waive) {
     // 既存の成果物を調べるだけのタスク。red は免除し、理由を記録に残す。
     mustLintAtRed(ctx, entry);
+    const msg = commit(ctx, `red(${id}): ${task.title}（red 免除: ${waive}）`);
     entry.tests = now.tests;
     entry.step = "green";
     record(entry, "red-waived", { exit: r.code, tests, reason: waive });
-    const msg = commit(ctx, `red(${id}): ${task.title}（red 免除: ${waive}）`);
     save(ctx);
-    return console.log(`${r.tail}\n[ai-dev] red を免除しました（理由: ${waive}）。${msg}\n[ai-dev] 新しい振る舞いがないので、そのまま node tdd.js green → refactor で進めてください。`);
+    return console.log(`${r.tail}\n[ai-dev] red を免除しました（理由: ${waive}）（この記録は review-checks.md の「TDD の例外の記録」に載り、レビューで確かめられます）。${msg}\n[ai-dev] 新しい振る舞いがないので、そのまま node tdd.js green → refactor で進めてください。`);
   }
   // back のあと（green で製品コードがあるため）直したテストは最初から通ってよい。red は最初の回で確認済み。
   const afterBack = [...entry.history].reverse().find((h) => ["start", "red", "red-waived", "back"].includes(h.event));
   if (r.code === 0 && afterBack && afterBack.event === "back") {
     mustLintAtRed(ctx, entry);
+    const msg = commit(ctx, `red(${id}): ${task.title}（back 後のテスト修正）`);
     entry.tests = now.tests;
     entry.step = "green";
     record(entry, "red-after-back", { exit: r.code, tests });
-    const msg = commit(ctx, `red(${id}): ${task.title}（back 後のテスト修正）`);
     save(ctx);
     return console.log(`${r.tail}
 [ai-dev] back のあとのテスト修正を確認しました（red は最初の回で確認済み）。${msg}
@@ -201,10 +202,10 @@ function cmdRed(ctx, args) {
     fail(`書いたテストが、最初から通ってしまいました。\n  何が起きたか: TDD では、まず「まだ実現していないこと」を確かめるテストを書き、失敗するのを見てから作ります（red）。このテストは今のコードで通るので、何も確かめられていません。\n  どうするか: (1) まだ無い振る舞いを確かめるテストに直す。(2) 既存の成果物を調べるだけのタスクなら、node tdd.js red --waive "理由" で免除する（理由は記録に残ります）。\n${r.tail}`);
   }
   mustLintAtRed(ctx, entry);
+  const msg = commit(ctx, `red(${id}): ${task.title}`);
   entry.tests = now.tests;
   entry.step = "green";
   record(entry, "red", { exit: r.code, tests });
-  const msg = commit(ctx, `red(${id}): ${task.title}`);
   save(ctx);
   console.log(`${r.tail}\n[ai-dev] red を確認しました（テストは失敗: 終了コード ${r.code}）。${msg}\n[ai-dev] green の段階です: テストを通す最小限のコードを書いてください（テストは書き換えられません）。`);
 }
@@ -237,9 +238,9 @@ function cmdGreen(ctx) {
 ${l.tail}`);
     }
   }
+  const msg = commit(ctx, `green(${id}): ${task.title}`);
   entry.step = "refactor";
   record(entry, "green", { exit: r.code });
-  const msg = commit(ctx, `green(${id}): ${task.title}`);
   save(ctx);
   console.log(`${r.tail}\n[ai-dev] green を確認しました。${msg}\n[ai-dev] refactor の段階です: 重複や分かりにくさを整えてください（振る舞いとテストは変えません）。整えることがなければ、そのまま node tdd.js refactor を実行してください。`);
 }
@@ -263,9 +264,9 @@ function cmdRefactor(ctx) {
       fail(`lint が通りません。直してもう一度検証してください。\n${l.tail}`);
     }
   }
+  const msg = commit(ctx, `refactor(${id}): ${task.title}`);
   entry.step = "done";
   record(entry, "refactor", { exit: r.code });
-  const msg = commit(ctx, `refactor(${id}): ${task.title}`);
   save(ctx);
   const left = tdd.remaining(ctx.f);
   console.log(`${r.tail}\n[ai-dev] ${id} が完了しました。${msg}\n[ai-dev] ${left.length ? `残りのタスク: ${left.join("・")}` : "すべてのタスクが完了しました。"}`);
@@ -281,7 +282,7 @@ function cmdBack(ctx, args) {
   entry.step = "red";
   record(entry, "back", { reason });
   save(ctx);
-  console.log(`[ai-dev] ${id} を red に戻しました（理由: ${reason}）。テストだけを直して node tdd.js red を実行してください（製品コードは戻さない・退避しない。直したテストは最初から通ってかまいません。red は最初の回で確認済みとして扱います）。`);
+  console.log(`[ai-dev] ${id} を red に戻しました（理由: ${reason}）（この記録は review-checks.md の「TDD の例外の記録」に載り、レビューで確かめられます）。テストだけを直して node tdd.js red を実行してください（製品コードは戻さない・退避しない。直したテストは最初から通ってかまいません。red は最初の回で確認済みとして扱います）。`);
 }
 
 // back の直後（red に戻って、まだテストを直していない間）だけ、製品コードの基準を今の状態に取り直す。
@@ -298,7 +299,7 @@ function cmdResetBase(ctx, args) {
   entry.base.src = now.src;
   record(entry, "reset-base", { reason, files });
   save(ctx);
-  console.log(`[ai-dev] ${id} の製品コードの基準を取り直しました（理由: ${reason}）。変わったファイル: ${files.join("・") || "なし"}
+  console.log(`[ai-dev] ${id} の製品コードの基準を取り直しました（理由: ${reason}）（この記録は review-checks.md の「TDD の例外の記録」に載り、レビューで確かめられます）。変わったファイル: ${files.join("・") || "なし"}
 [ai-dev] 続けて node tdd.js red を実行してください。`);
 }
 
