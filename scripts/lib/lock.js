@@ -3,6 +3,7 @@
 // それ以外（見出し・章の順番・説明文）はすべて LOCK の範囲とみなす。
 const EDIT_BLOCK = /<!-- EDIT:([\w-]+) -->[\s\S]*?<!-- \/EDIT:\1 -->/g;
 
+// 改行を LF にそろえる。
 function toLf(text) {
   return text.replace(/\r\n/g, "\n");
 }

@@ -3,9 +3,11 @@ const test = require("node:test");
 const assert = require("node:assert");
 const { analyze } = require("../scripts/lib/trace");
 
+// EDIT の範囲に、見出しと行を持つ表を作る。
 const block = (name, header, rows) =>
   `<!-- EDIT:${name} -->\n| ${header.join(" | ")} |\n| ${header.map(() => "---").join(" | ")} |\n${rows.map((r) => `| ${r.join(" | ")} |`).join("\n")}\n<!-- /EDIT:${name} -->\n`;
 
+// 要件定義・spec・plan・tasks の成果物を、指定した表の行から作る。
 function docs({ reqs, acs, specs, files, tasks }) {
   const d = {
     "requirements.md":
@@ -92,7 +94,9 @@ const dblock = (layout, usability, visual) =>
   block("layout", ["ID", "部品", "対象SPEC", "配置・サイズ", "出どころ"], layout) +
   block("usability", ["ID", "基準", "測り方", "出どころ"], usability) +
   block("visual-checks", ["ID", "対象DSG・UX", "画面幅", "確認すること（Then）", "確認方法", "出どころ"], visual);
+// 成果物に ui.md を足す。
 const withDesign = (d, ...args) => ({ ...d, "ui.md": dblock(...args) });
+// 問題のない、基本の成果物を作る。
 const BASE = () => docs({ reqs: REQS, acs: ACS, specs: SPECS });
 const D_OK = [
   [["001-DSG-01", "表示", "001-SPEC-01", "上", "[確定]"]],

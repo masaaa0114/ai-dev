@@ -23,6 +23,7 @@ function project(fences) {
   return root;
 }
 
+// pre-tool.js に、標準入力をそのまま渡して動かす。
 function raw(root, stdin) {
   const r = spawnSync(process.execPath, [PRE_TOOL], {
     cwd: root,
@@ -35,11 +36,14 @@ function raw(root, stdin) {
   return { code: r.status, denied: !!(o && o.permissionDecision === "deny"), reason: (o && o.permissionDecisionReason) || "" };
 }
 
+// ツールと入力を JSON にして pre-tool.js を動かす。
 function run(root, tool, toolInput, extra = {}) {
   return raw(root, JSON.stringify({ cwd: root, tool_name: tool, tool_input: toolInput, ...extra }));
 }
 
+// Bash（または PowerShell）のコマンドを pre-tool.js に通す。
 const bash = (root, command, tool = "Bash") => run(root, tool, { command });
+// コマンドが止められたかを返す。
 const denied = (root, command, tool) => bash(root, command, tool).denied;
 
 // 設定ファイルを壊したプロジェクトで、同じ操作が止まることを確かめる（4 柵がこわれたとき）。

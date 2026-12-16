@@ -6,9 +6,12 @@ const path = require("path");
 const h = require("./helpers");
 const risk = require("../scripts/lib/risk");
 
+// state.js を動かす。
 const st = (root, ...a) => h.node(root, "state.js", a);
+// state.json の 001-login の記録を返す。
 const feature = (root) => h.state(root).features["001-login"];
 
+// 機能を作り、要望書を承認して、要件定義の工程を始める。
 function toRequirements() {
   const root = h.makeProject();
   st(root, "new", "login");

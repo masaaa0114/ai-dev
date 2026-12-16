@@ -31,23 +31,27 @@ const risk = require("./lib/risk");
 const verdict = require("./lib/verdict");
 const { checkRequest } = require("./lib/request-check");
 
+// エラーを表示して、終了コード 1 で終わる。
 function fail(msg) {
   console.error(`[ai-dev] ${msg}`);
   process.exit(1);
 }
 
+// プロジェクトの場所を探す。準備していない（config.json がない）ときは止める。
 function requireRoot() {
   const root = c.findProjectRoot(process.cwd());
   if (!root || !fs.existsSync(c.paths(root).config)) fail("このプロジェクトはまだ準備していません（.ai-dev/config.json がありません）。");
   return root;
 }
 
+// 作業中の機能を返す。ないときは止める。
 function currentFeature(root, state) {
   const f = state.current && state.features[state.current];
   if (!f) fail("作業中の機能がありません。state.js new <slug> で作ってください。");
   return f;
 }
 
+// 工程の成果物のテンプレートを specs/<機能ID>/ にコピーする（{{NNN}}・{{feature}} を埋める）。すでにあればそのまま。コピー先を返す。
 function copyTemplate(root, featureId, phase) {
   const file = c.PHASE_FILES[phase];
   if (!file) return null;
@@ -79,6 +83,7 @@ function seedFixRequest(text, parent) {
   return text.replace(re, (m, head, eol, close) => `${head}${eol}${row}${eol}${close}`);
 }
 
+// new: 新しい機能を作る。番号を振り、state.json に登録し、要望書をコピーして、機能ブランチを作る。
 function cmdNew(root, slug, fixOf) {
   if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) fail("slug は英小文字・数字・ハイフンで指定してください（例: login）。");
   const state = c.loadState(root);
@@ -106,6 +111,7 @@ function cmdNew(root, slug, fixOf) {
   console.log(`[ai-dev] 機能 ${id} を作りました。要望書: ${c.relFromRoot(root, dest)}\n[ai-dev] ${branchMsg}`);
 }
 
+// start: 今の工程を始める。成果物のテンプレートをコピーし、implement なら TDD のタスク、acceptance なら acceptance.md を用意する。
 function cmdStart(root) {
   const state = c.loadState(root);
   const f = currentFeature(root, state);
@@ -161,6 +167,7 @@ function cmdUi(root, args) {
   console.log(`[ai-dev] ${id} の UI設計の流れを始めました。成果物: specs/${id}/${name}`);
 }
 
+// note: 中断メモ（やったこと・次にやること・未解決の質問）を残す。
 function cmdNote(root, args) {
   const state = c.loadState(root);
   const f = currentFeature(root, state);
@@ -177,6 +184,7 @@ function cmdNote(root, args) {
   console.log(`[ai-dev] ${state.current} に中断メモを残しました。`);
 }
 
+// switch: 作業する機能を切り替える。
 function cmdSwitch(root, id) {
   const state = c.loadState(root);
   if (!state.features[id]) fail(`${id} はありません。`);
@@ -185,6 +193,7 @@ function cmdSwitch(root, id) {
   console.log(`[ai-dev] 作業する機能を ${id} にしました。`);
 }
 
+// trace: 今の工程の時点でトレースを確かめ、trace.md を作る。問題があれば終了コード 1。
 function cmdTrace(root) {
   const state = c.loadState(root);
   const f = currentFeature(root, state);
@@ -233,6 +242,7 @@ function cmdRewind(root, args) {
   console.log(`[ai-dev] ${state.current} を ${c.PHASE_LABELS[target]} の工程に戻しました（理由: ${reason}）。理由を戻った工程の決定ログに書いてください。`);
 }
 
+// amend: 承認済みの成果物への後からの補足を amendments.md に記録する（成果物そのものは変えない）。
 function cmdAmend(root, args) {
   const state = c.loadState(root);
   currentFeature(root, state);
@@ -322,6 +332,7 @@ function cmdAdvance(root) {
   console.log(`[ai-dev] ${id} の${c.PHASE_LABELS[phase]}は、人の承認なしで進めました。次の工程: ${c.PHASE_LABELS[f.phase]}。`);
 }
 
+// risk: 今の変更のリスク（高・低）と理由を表示する。high を指定すると、高リスクに上げる。
 function cmdRisk(root, args) {
   const state = c.loadState(root);
   const f = currentFeature(root, state);
@@ -388,6 +399,7 @@ function cmdPr(root) {
   console.log(`[ai-dev] PR の説明を specs/${id}/pr.md に作りました。「画面の写真」と「人に見てほしいところ」の欄を埋めてからコミットして、人に push してもらってから:\ngh pr create --title "${id}" --body-file specs/${id}/pr.md`);
 }
 
+// request-check: 要望書に、空の欄やあいまいな言葉・未決の言葉が残っていないかを確かめる。
 function cmdRequestCheck(root) {
   const state = c.loadState(root);
   currentFeature(root, state);
@@ -398,6 +410,7 @@ function cmdRequestCheck(root) {
   console.log("[ai-dev] 要望書: 機械の確認は問題なし（具体的か・各項目に理由があるかは、事前確認で人に確かめてください）。");
 }
 
+// show: 機能ごとの工程・状態・承認を表示し、作業中の機能の成果物（LOCK・コミット漏れ・要望書）を確かめる。
 function cmdShow(root) {
   const state = c.loadState(root);
   const ids = Object.keys(state.features).sort();

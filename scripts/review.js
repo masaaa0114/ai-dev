@@ -10,6 +10,7 @@ const fs = require("fs");
 const c = require("./lib/common");
 const review = require("./lib/review");
 
+// エラーを表示して、終了コード 1 で終わる。
 function fail(msg) {
   console.error(`[ai-dev] ${msg}`);
   process.exit(1);

@@ -6,7 +6,9 @@ const path = require("path");
 const h = require("./helpers");
 
 const REPO = path.join(__dirname, "..");
+// state.js を動かす。
 const st = (root, ...a) => h.node(root, "state.js", a);
+// state.json の 001-login の記録を返す。
 const feature = (root) => h.state(root).features["001-login"];
 
 // state.json をテストの都合で書き換える（工程を飛ばして、確かめたい状態を作るため）。
@@ -17,6 +19,7 @@ function patchState(root, fn) {
   fs.writeFileSync(file, JSON.stringify(s, null, 2));
 }
 
+// 機能を作り、要望書・要件定義・spec を承認して、plan の工程まで進める。
 function toPlan() {
   const root = h.makeProject();
   st(root, "new", "login");
@@ -154,6 +157,7 @@ test("pr: PR の説明に、変えた画面と項目・画面の写真・人に�
 
 // ---- 文書（スキル・エージェント）が新しい流れと実装に合っているか ----
 const doc = (rel) => fs.readFileSync(path.join(REPO, rel), "utf8");
+// 文書の中の start から end までの部分を取り出す。
 const section = (text, start, end) => {
   const i = text.indexOf(start);
   assert.ok(i >= 0, start);

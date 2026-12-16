@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const h = require("./helpers");
 
+// 準備済みのプロジェクトに、機能 001-login を作る。
 function newFeature() {
   const root = h.makeProject();
   const r = h.node(root, "state.js", ["new", "login"]);

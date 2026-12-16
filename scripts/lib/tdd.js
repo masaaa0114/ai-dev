@@ -27,10 +27,12 @@ const TEST_PATTERNS = [
   /_test\.[a-z0-9]+$/i,
 ];
 
+// パスの区切りを / にそろえ、先頭の ./ を取る。
 function normRel(p) {
   return p.replace(/\\/g, "/").replace(/^\.\//, "");
 }
 
+// TDD の柵の対象外のファイル（文書・設定など）か。
 function isIgnored(rel) {
   return IGNORED.some((re) => re.test(normRel(rel)));
 }
@@ -44,6 +46,7 @@ function isTestFile(rel, extra = []) {
   return TEST_PATTERNS.some((re) => re.test(r)) || extra.map(normRel).includes(r);
 }
 
+// conftest.py か。
 function isConftest(rel) {
   return /(^|\/)conftest\.py$/i.test(normRel(rel));
 }
@@ -92,10 +95,12 @@ function allTasks(root, featureId, f) {
   return [...parseTasks(root, featureId), ...fixes];
 }
 
+// 着手中（red・green・refactor）のタスクの ID を返す。なければ null。
 function activeTask(f) {
   return Object.keys(f.tdd || {}).find((id) => ACTIVE.includes(f.tdd[id].step)) || null;
 }
 
+// まだ完了していないタスクの ID の一覧を返す。
 function remaining(f) {
   return Object.keys(f.tdd || {}).filter((id) => f.tdd[id].step !== "done");
 }
@@ -137,6 +142,7 @@ function extraTests(root, featureId, f) {
 // 出力の全文を残す上限（これより長いときは、最後のほうを残す）。
 const OUT_MAX = 4 * 1024 * 1024;
 
+// コマンドを実行し、終了コード・出力の最後の30行・全文・コマンド自体が動かなかったかを返す。
 function runCommand(root, cmd) {
   const r = spawnSync(cmd, { cwd: root, shell: true, encoding: "utf8", timeout: 10 * 60 * 1000, maxBuffer: 64 * 1024 * 1024 });
   const text = `${r.stdout || ""}${r.stderr || ""}`.trimEnd();
@@ -156,6 +162,7 @@ const EXCEPTION_EVENTS = {
   "red-after-back": "back のあと、最初から通るテストで red を記録した",
 };
 
+// TDD の例外の記録（back・reset-base・red の免除など）を、タスクごとに集める。
 function exceptions(f) {
   const out = [];
   for (const id of Object.keys((f && f.tdd) || {}).sort()) {

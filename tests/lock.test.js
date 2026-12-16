@@ -1,3 +1,4 @@
+// LOCK の範囲のチェック（lib/lock.js）のテスト。EDIT の範囲の中だけを変えたものは通り、見出し・EDIT の印・範囲の外を変えると止まること、テンプレートの {{NNN}}・{{feature}} が埋まることを確かめる。
 const test = require("node:test");
 const assert = require("node:assert");
 const { render, checkLock } = require("../scripts/lib/lock");

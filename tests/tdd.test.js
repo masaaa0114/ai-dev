@@ -1,3 +1,4 @@
+// 実装の工程の TDD（tdd.js）のテスト。red → green → refactor の順番、段階ごとに書けるファイル、back・reset-base・--waive の例外、実装の承認と差し戻しを確かめる。
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
@@ -6,12 +7,15 @@ const h = require("./helpers");
 
 const { projectInImplement } = h;
 
+// tdd.js を動かす。
 const tdd = (root, ...args) => h.node(root, "tdd.js", args);
+// ファイルを書く（フォルダがなければ作る）。
 const write = (root, rel, text) => {
   const f = path.join(root, rel);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, text);
 };
+// ファイルを書こうとした、という入力で pre-tool.js を動かす。
 const edit = (root, rel) => h.hook(root, "pre-tool.js", { tool_name: "Write", tool_input: { file_path: path.join(root, rel), content: "x" } });
 const TEST_BODY = "// 001-AC-01-01 001-AC-01-02 001-AC-01-03 001-SPEC-01\n";
 

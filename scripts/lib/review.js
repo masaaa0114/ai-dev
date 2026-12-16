@@ -11,11 +11,13 @@ const verdict = require("./verdict");
 const AUTO = "自動テスト";
 const MANUAL = "人が確認";
 
+// specs/<機能ID>/ の成果物を読む。ないときは null。
 function readDoc(root, featureId, file) {
   const p = path.join(root, "specs", featureId, file);
   return fs.existsSync(p) ? fs.readFileSync(p, "utf8") : null;
 }
 
+// 表の見出しから、列の番号を返す。ないときは -1。
 function col(headers, name) {
   return headers.indexOf(name);
 }
@@ -85,14 +87,17 @@ function listFindings(root, featureId) {
     }));
 }
 
+// 指摘がまだ解決していないか（状態が「解決済み」「却下」でない）。
 function unresolved(f) {
   return !/^(解決済み|却下)/.test(f.state.trim());
 }
 
+// git を実行する。
 function git(root, ...args) {
   return spawnSync("git", args, { cwd: root, encoding: "utf8" });
 }
 
+// 今のコミット（HEAD）の SHA を返す。取れなければ null。
 function headSha(root) {
   const r = git(root, "rev-parse", "HEAD");
   return r.status === 0 ? r.stdout.trim() : null;
@@ -104,6 +109,7 @@ function dirtyFiles(root) {
   return r.status === 0 ? r.stdout.split(/\r?\n/).filter(Boolean) : [];
 }
 
+// カバレッジのコマンドの出力から、全体のカバレッジ（%）を読み取る。読めなければ null。
 function parseCoverage(text) {
   const pipe = text.match(/All files\s*\|\s*(\d+(?:\.\d+)?)/);
   if (pipe) return parseFloat(pipe[1]);
@@ -186,6 +192,7 @@ function acsWithTests(root, featureId, f) {
   return listAcs(root, featureId).map((ac) => ({ ...ac, tests: testText.filter((x) => c.mentionsId(x.t, ac.id)).map((x) => x.p) }));
 }
 
+// 機械チェックの結果から review-checks.md の中身を作る。
 function renderChecksMd(featureId, sha, r) {
   const list = (xs) => (xs.length ? xs.map((x) => `- ${x}`).join("\n") : "なし");
   const lines = [

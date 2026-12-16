@@ -7,6 +7,7 @@ const { spawnSync } = require("child_process");
 
 const SCRIPTS = path.join(__dirname, "..", "scripts");
 
+// 一時フォルダに git のリポジトリを作り、setup.js apply で準備する（setup: false なら準備しない）。
 function makeProject({ setup = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ai-dev-test-"));
   git(root, "init", "-q");
@@ -15,10 +16,12 @@ function makeProject({ setup = true } = {}) {
   return root;
 }
 
+// git を実行する。
 function git(cwd, ...args) {
   return spawnSync("git", args, { cwd, encoding: "utf8" });
 }
 
+// scripts/ のスクリプトを子プロセスで動かし、終了コード・出力を返す。
 function node(root, script, args = []) {
   const r = spawnSync(process.execPath, [path.join(SCRIPTS, script), ...args], {
     cwd: root,
@@ -28,6 +31,7 @@ function node(root, script, args = []) {
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 
+// フック（scripts/hooks/）に入力の JSON を渡して動かし、止めたか・理由・Claude に伝える文章を返す。
 function hook(root, name, input) {
   const r = spawnSync(process.execPath, [path.join(SCRIPTS, "hooks", name)], {
     cwd: root,
@@ -45,10 +49,12 @@ function hook(root, name, input) {
   };
 }
 
+// state.json を読む。
 function state(root) {
   return JSON.parse(fs.readFileSync(path.join(root, ".ai-dev", "state.json"), "utf8"));
 }
 
+// プロジェクトのファイルを読む。
 function read(root, rel) {
   return fs.readFileSync(path.join(root, rel), "utf8");
 }
@@ -56,6 +62,7 @@ function read(root, rel) {
 // 要望書の確認（やりたいこと・背景が書かれ、あいまいな言葉がない）を通る中身。要望書がまだ空のときだけ書く。
 const VALID_WANT = "登録済みの利用者が、ログイン画面でメールアドレスとパスワードを入れて「ログイン」を押すと、自分のホーム画面が表示される。\n間違っていたときは、画面に「メールアドレスかパスワードが違います」と表示する。";
 const VALID_BACKGROUND = "今はだれでもホーム画面を開けてしまい、他の人のデータが見えてしまうため。";
+// 要望書の「やりたいこと」「背景」が空なら、確認を通る中身を書く。
 function fillRequest(root, num) {
   const dir = fs.existsSync(path.join(root, "specs")) && fs.readdirSync(path.join(root, "specs")).find((d) => d.startsWith(num + "-"));
   const file = dir && path.join(root, "specs", dir, "request.md");
@@ -78,6 +85,7 @@ function answer(root, num, phase, label) {
   return hook(root, "post-tool.js", { tool_name: "AskUserQuestion", tool_input: ti, tool_response: ti });
 }
 
+// 承認の質問を出そうとした、という PreToolUse の入力で pre-tool.js を動かす。
 function ask(root, num, phase, extra = {}) {
   if (phase === "request") fillRequest(root, num);
   const question = `[approve:${num}:${phase}] テスト`;
@@ -126,6 +134,7 @@ function rewind(root, num, extra = {}) {
   });
 }
 
+// 戻り先の質問に人が答えた、という PostToolUse の入力で post-tool.js を動かす。
 function answerRewind(root, num, label) {
   const question = `[rewind:${num}] 戻り先`;
   const ti = { questions: [{ question, header: "戻り先", options: [], multiSelect: false }], answers: { [question]: label } };

@@ -26,6 +26,7 @@ const MANY_FILES = 10;
 // 成果物と文書はコードではない。.ai-dev/（config.json のテストのコマンドなど）は、変えると確認がゆるむので、高リスクとして数える。
 const NOT_CODE = /^(specs|docs)\/|^PATH\.md$/;
 
+// git を実行する。
 function git(root, ...args) {
   return spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
@@ -55,6 +56,7 @@ function fromPlan(root, id) {
   return { files, text: [plan, read("spec.md")].flatMap(blocks).join("\n") };
 }
 
+// 変更のリスクを判断する。plan の時点は plan.md から、それ以降は main との差分から、場所・内容・ファイル数の決まりに当たるかを見る。
 function assess(root, id, f, phase) {
   const reasons = [];
   if (f.risk_forced) reasons.push(`人か AI が高リスクに上げた: ${f.risk_forced}`);

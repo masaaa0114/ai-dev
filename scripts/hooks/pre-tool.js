@@ -19,6 +19,7 @@ const REWIND_MARK = /\[rewind:(\d{3})\]/;
 const RETRY_MARK = /\[retry:(\d{3})\]/;
 const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
+// フックの入口。どのプロジェクトでも効く柵を通したあと、ツールの種類ごとに承認の質問・コマンド・ファイルの編集を確かめる。
 async function main() {
   const input = await readInput();
   if (!input || typeof input !== "object" || typeof input.tool_name !== "string") {
@@ -158,6 +159,7 @@ function checkUiApproval(root, id, f) {
 // サブエージェントが使ってよい state.js の命令は、見るだけのもの（show・trace）。
 const STATE_WRITE = /state\.js["']?\s+(new|start|note|switch|rewind|amend|ui|verify|advance|risk|fix|pr)\b/;
 
+// Bash・PowerShell のコマンド: state.json・判定ファイル・テンプレートを直接書きかえる操作と、サブエージェントの状態を変える命令を止める。
 function checkCommand(cmd, input) {
   if (/\.ai-dev[\\/]+state\.json/i.test(cmd)) {
     deny("state.json を直接さわらないでください。scripts/state.js を使ってください（承認はフックだけが記録します）。");
@@ -171,6 +173,7 @@ function checkCommand(cmd, input) {
   }
 }
 
+// ファイルの編集: state.json・テンプレート・.ai-dev/・自動で作るファイル・凍結した成果物・LOCK の範囲の書きかえを止め、コードの編集は TDD の段階で確かめる。
 function checkEdit(root, tool, ti) {
   const target = ti.file_path || ti.notebook_path;
   if (!target) return;
@@ -281,6 +284,7 @@ function simulate(tool, abs, ti) {
   return text;
 }
 
+// 成果物の中身が、テンプレートの LOCK の範囲を守っているかを確かめる。テンプレートがなければ通す。
 function lockResult(root, featureId, file, doc) {
   const tpl = path.join(c.paths(root).templates, file);
   if (!fs.existsSync(tpl)) return { ok: true };
