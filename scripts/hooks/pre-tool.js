@@ -10,6 +10,7 @@ const trace = require("../lib/trace");
 const tdd = require("../lib/tdd");
 const review = require("../lib/review");
 const verdict = require("../lib/verdict");
+const { checkRequest } = require("../lib/request-check");
 const { readInput, deny, logError } = require("../lib/hookio");
 const fences = require("../lib/fences");
 
@@ -110,6 +111,11 @@ function checkApprovalQuestion(root, input, ti) {
       if (!fs.existsSync(doc)) deny(`成果物 specs/${id}/${file} がありません。`);
       const r = lockResult(root, id, file, fs.readFileSync(doc, "utf8"));
       if (!r.ok) deny(`specs/${id}/${file}: ${r.reason}`);
+    }
+    // 要望書: 空の欄や、あいまいな言葉・未決の言葉が残っていたら、承認を求められない（AI が補ったり仮定したりして進めないように）。
+    if (phase === "request") {
+      const r = checkRequest(fs.readFileSync(path.join(root, "specs", id, file), "utf8"));
+      if (!r.ok) deny(`要望書に、先へ進む前に人に確かめることが ${r.errors.length}件あります（state.js request-check で確かめられます）。\n- ${r.errors.join("\n- ")}`);
     }
     // トレース: 漏れ・リンク切れ・ID の重複などがあれば、承認を求められない（警告は止めない）。
     const t = trace.traceFeature(root, id, phase);

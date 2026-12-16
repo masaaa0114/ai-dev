@@ -53,14 +53,33 @@ function read(root, rel) {
   return fs.readFileSync(path.join(root, rel), "utf8");
 }
 
+// 要望書の確認（やりたいこと・背景が書かれ、あいまいな言葉がない）を通る中身。要望書がまだ空のときだけ書く。
+const VALID_WANT = "登録済みの利用者が、ログイン画面でメールアドレスとパスワードを入れて「ログイン」を押すと、自分のホーム画面が表示される。\n間違っていたときは、画面に「メールアドレスかパスワードが違います」と表示する。";
+const VALID_BACKGROUND = "今はだれでもホーム画面を開けてしまい、他の人のデータが見えてしまうため。";
+function fillRequest(root, num) {
+  const dir = fs.existsSync(path.join(root, "specs")) && fs.readdirSync(path.join(root, "specs")).find((d) => d.startsWith(num + "-"));
+  const file = dir && path.join(root, "specs", dir, "request.md");
+  if (!file || !fs.existsSync(file)) return;
+  const text = fs.readFileSync(file, "utf8");
+  if (!/<!-- EDIT:want -->\r?\n<!-- \/EDIT:want -->/.test(text)) return;
+  fs.writeFileSync(
+    file,
+    text
+      .replace(/(<!-- EDIT:want -->)(\r?\n)(<!-- \/EDIT:want -->)/, `$1$2${VALID_WANT}$2$3`)
+      .replace(/(<!-- EDIT:background -->)(\r?\n)(<!-- \/EDIT:background -->)/, `$1$2${VALID_BACKGROUND}$2$3`),
+  );
+}
+
 // 承認の質問に人が答えた、という PostToolUse の入力を作る。
 function answer(root, num, phase, label) {
+  if (phase === "request") fillRequest(root, num);
   const question = `[approve:${num}:${phase}] テスト`;
   const ti = { questions: [{ question, header: "承認", options: [], multiSelect: false }], answers: { [question]: label } };
   return hook(root, "post-tool.js", { tool_name: "AskUserQuestion", tool_input: ti, tool_response: ti });
 }
 
 function ask(root, num, phase, extra = {}) {
+  if (phase === "request") fillRequest(root, num);
   const question = `[approve:${num}:${phase}] テスト`;
   return hook(root, "pre-tool.js", {
     tool_name: "AskUserQuestion",
@@ -127,4 +146,4 @@ function writeVerdict(root, name, agentType, content) {
   hook(root, "post-tool.js", { tool_name: "Write", tool_input: { file_path: file, content }, agent_id: "a1", agent_type: agentType });
 }
 
-module.exports = { writeVerdict, aiReview, makeProject, node, hook, state, read, answer, ask, git, projectInImplement, rewind, answerRewind };
+module.exports = { fillRequest, writeVerdict, aiReview, makeProject, node, hook, state, read, answer, ask, git, projectInImplement, rewind, answerRewind };

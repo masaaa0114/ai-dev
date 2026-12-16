@@ -354,6 +354,7 @@ test("state.json: 一時ファイルから置きかえる。同時に書いて�
 
 test("自由記述の答え: 答えが文章で返っても、\"質問\"=\"答え\" の形なら記録する", () => {
   const root = newFeature();
+  h.fillRequest(root, "001");
   const question = "[approve:001:request] テスト";
   const ti = { questions: [{ question, header: "承認", options: [], multiSelect: false }] };
   const r = h.hook(root, "post-tool.js", { tool_name: "AskUserQuestion", tool_input: ti, tool_response: `User has answered your questions: "${question}"="承認". You can now continue.` });
@@ -365,6 +366,7 @@ test("自由記述の答え: 答えが文章で返っても、\"質問\"=\"答�
   assert.deepEqual(h.state(root2).features["001-login"].approved, []);
   // 複数選択（配列）でも読む
   const root3 = newFeature();
+  h.fillRequest(root3, "001");
   h.hook(root3, "post-tool.js", { tool_name: "AskUserQuestion", tool_input: ti, tool_response: { answers: { [question]: ["承認"] } } });
   assert.ok(h.state(root3).features["001-login"].approved.includes("request"));
 });

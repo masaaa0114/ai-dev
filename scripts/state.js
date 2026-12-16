@@ -12,6 +12,7 @@
 //   node state.js ui start             UI設計の流れを始める（requirements を advance で終え、今の工程が spec のときだけ）。
 //                                      中断していた UI設計（差し戻しで再オープンしたものも含む）の再開は、どの工程でもできる
 //   node state.js verify <ID> pass|fail [--reason 理由]   （受け入れの工程）人が確認する AC・画面確認の項目の結果を記録し、acceptance.md に反映する
+//   node state.js request-check        要望書に、空の欄（やりたいこと・背景）や、あいまいな言葉・未決の言葉が残っていないかを確かめる（あれば終了コード 1）
 //   node state.js trace                今の工程の時点でトレースを確かめ、specs/<機能ID>/trace.md を作る（問題があれば終了コード 1）
 //   node state.js advance              人の承認がいらない工程（requirements・低リスクの plan・tasks・implement・低リスクの review）を、機械の確認が通れば次へ進める
 //   node state.js risk [high --reason X]   今の変更のリスク（高・低）を表示する。high で上げられる（下げられない）
@@ -28,6 +29,7 @@ const review = require("./lib/review");
 const amend = require("./lib/amend");
 const risk = require("./lib/risk");
 const verdict = require("./lib/verdict");
+const { checkRequest } = require("./lib/request-check");
 
 function fail(msg) {
   console.error(`[ai-dev] ${msg}`);
@@ -386,6 +388,16 @@ function cmdPr(root) {
   console.log(`[ai-dev] PR の説明を specs/${id}/pr.md に作りました。「画面の写真」と「人に見てほしいところ」の欄を埋めてからコミットして、人に push してもらってから:\ngh pr create --title "${id}" --body-file specs/${id}/pr.md`);
 }
 
+function cmdRequestCheck(root) {
+  const state = c.loadState(root);
+  currentFeature(root, state);
+  const doc = path.join(root, "specs", state.current, c.PHASE_FILES.request);
+  if (!fs.existsSync(doc)) fail(`specs/${state.current}/request.md がありません。`);
+  const r = checkRequest(fs.readFileSync(doc, "utf8"));
+  if (!r.ok) fail(`要望書に、先へ進む前に人に確かめることが ${r.errors.length}件あります。\n- ${r.errors.join("\n- ")}`);
+  console.log("[ai-dev] 要望書: 機械の確認は問題なし（具体的か・各項目に理由があるかは、事前確認で人に確かめてください）。");
+}
+
 function cmdShow(root) {
   const state = c.loadState(root);
   const ids = Object.keys(state.features).sort();
@@ -414,6 +426,8 @@ function cmdShow(root) {
     const r = checkLock(render(fs.readFileSync(tpl, "utf8"), { NNN: state.current.slice(0, 3), feature: state.current }), fs.readFileSync(doc, "utf8"));
     if (!r.ok) problems.push(`${file}: ${r.reason}`);
   }
+  const reqDoc = path.join(root, "specs", state.current, c.PHASE_FILES.request);
+  if (f.phase === "request" && fs.existsSync(reqDoc)) problems.push(...checkRequest(fs.readFileSync(reqDoc, "utf8")).errors.map((e) => `request.md: ${e}`));
   const g = spawnSync("git", ["status", "--porcelain", "--", `specs/${state.current}`], { cwd: root, encoding: "utf8" });
   if (g.status === 0 && g.stdout.trim()) problems.push(`コミットしていない変更があります:\n${g.stdout.trimEnd()}`);
   if (f.tdd && Object.keys(f.tdd).length) {
@@ -436,6 +450,7 @@ else if (cmd === "start") cmdStart(root);
 else if (cmd === "note") cmdNote(root, args);
 else if (cmd === "switch") cmdSwitch(root, args[0]);
 else if (cmd === "trace") cmdTrace(root);
+else if (cmd === "request-check") cmdRequestCheck(root);
 else if (cmd === "ui") cmdUi(root, args);
 else if (cmd === "design") fail("state.js design は state.js ui に改名しました: node state.js ui start");
 else if (cmd === "verify") cmdVerify(root, args);
@@ -445,4 +460,4 @@ else if (cmd === "advance") cmdAdvance(root);
 else if (cmd === "risk") cmdRisk(root, args);
 else if (cmd === "fix") cmdFix(root);
 else if (cmd === "pr") cmdPr(root);
-else fail("使い方: state.js advance | risk | fix | pr | show | new <slug> | start | ui start | verify <ID> pass|fail [--reason 理由] | note --done X --next Y [--open Q] | switch <機能ID> | trace | rewind <工程|ui> --reason X | amend <ID> --note X --reason Y");
+else fail("使い方: state.js advance | risk | fix | pr | show | request-check | new <slug> | start | ui start | verify <ID> pass|fail [--reason 理由] | note --done X --next Y [--open Q] | switch <機能ID> | trace | rewind <工程|ui> --reason X | amend <ID> --note X --reason Y");
