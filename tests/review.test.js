@@ -121,6 +121,7 @@ test("review の間はコードもテストも直せない。自動で作るフ�
 test("カバレッジ: 基準を下回ると止まる／読み取れなければ警告", () => {
   assert.equal(review.parseCoverage("TOTAL   100   10   90%"), 90);
   assert.equal(review.parseCoverage("All files |   85.7 |  80 |"), 85.7);
+  assert.equal(review.parseCoverage("ℹ all files |  95.12 |    78.57 |  100.00 | "), 95.12, "Node 標準のカバレッジ");
   assert.equal(review.parseCoverage("なにもない"), null);
   const root = projectInReview();
   const cfg = path.join(root, ".ai-dev", "config.json");

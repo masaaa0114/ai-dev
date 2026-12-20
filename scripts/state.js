@@ -83,6 +83,8 @@ function seedFixRequest(text, parent) {
   return text.replace(re, (m, head, eol, close) => `${head}${eol}${row}${eol}${close}`);
 }
 
+const MAX_FEATURE = 999;
+
 // new: 新しい機能を作る。番号を振り、state.json に登録し、要望書をコピーして、機能ブランチを作る。
 function cmdNew(root, slug, fixOf) {
   if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) fail("slug は英小文字・数字・ハイフンで指定してください（例: login）。");
@@ -93,6 +95,8 @@ function cmdNew(root, slug, fixOf) {
   if (fs.existsSync(specs)) for (const d of fs.readdirSync(specs)) if (/^\d{3}-/.test(d)) used.add(d.slice(0, 3));
   // ID は再利用しないので、使われた番号の最大値の次にする。
   const max = Math.max(0, ...[...used].map(Number));
+  // 番号は 3 けた。承認の質問やトレースが 3 けたの番号しか読めないので、1000 番は作る前に断る。
+  if (max >= MAX_FEATURE) fail(`機能の番号が上限（${MAX_FEATURE}）に達しているため、新しい機能を作れません（番号は 3 けたで、使った番号は再利用しません）。続けるには、人がプロジェクトを分けるかを決めてください。`);
   const id = `${String(max + 1).padStart(3, "0")}-${slug}`;
   state.features[id] = { phase: "request", status: "in_progress", approved: [], resume_note: null, history: [] };
   state.current = id;

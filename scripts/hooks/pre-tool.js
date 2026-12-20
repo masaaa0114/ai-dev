@@ -164,11 +164,13 @@ function checkCommand(cmd, input) {
   if (/\.ai-dev[\\/]+state\.json/i.test(cmd)) {
     deny("state.json を直接さわらないでください。scripts/state.js を使ってください（承認はフックだけが記録します）。");
   }
-  if (/(plan-verdict|review-verdict|design-check|ai-review)\.md/i.test(cmd) && /(>|\btee\b|\bsed\b|\bcp\b|\bmv\b|\btouch\b|Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|writeFile)/i.test(cmd)) {
+  // 2>/dev/null などの害のない書き方は、書きこみとみなさない（読むだけのコマンドを止めないように）。
+  const text = fences.dropHarmlessRedirects(cmd);
+  if (/(plan-verdict|review-verdict|design-check|ai-review)\.md/i.test(cmd) && /(>|\btee\b|\bsed\b|\bcp\b|\bmv\b|\btouch\b|Set-Content|Add-Content|Out-File|Copy-Item|Move-Item|writeFile)/i.test(text)) {
     deny("plan-verdict.md と review-verdict.md は、確認する AI だけが書けます。");
   }
   if (input.agent_id && STATE_WRITE.test(cmd)) deny("状態を変える state.js の命令は、/dev（進行役）だけが使えます。");
-  if (/\.ai-dev[\\/]+templates/i.test(cmd) && /(>|rm |del |mv |cp |sed |Set-Content|Out-File|Remove-Item|Move-Item|Copy-Item)/i.test(cmd)) {
+  if (/\.ai-dev[\\/]+templates/i.test(cmd) && /(>|rm |del |mv |cp |sed |\btouch\b|Set-Content|Out-File|Remove-Item|Move-Item|Copy-Item)/i.test(text)) {
     deny("テンプレートの原本（.ai-dev/templates）は変更できません。");
   }
 }
