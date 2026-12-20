@@ -7,7 +7,7 @@
 **この一覧は、下の 3 件を直す前に測ったもの。** C1 の数と「対象分岐」の行番号は、直したあとのコードとは少しずれる。直したもの: PRE-21・FEN-25（worktree）、TDD-08（コミットの失敗）、「承認しない」の読み取り。テストは `tests/approval-worktree-commit.test.js`。
 そのあと、PRE-17・PRE-19（害のないリダイレクト）も直した（2026-12-20）。テストは `tests/harmless-redirect.test.js`。
 
-**（済）** の付いたケースは、自動テストがある（SES は `tests/session-start.test.js`、SET は `tests/setup-detect.test.js`、STA は `tests/advance-fix.test.js`）。1 章の数は、これらを足す前のもの。
+**（済）** の付いたケースは、自動テストがある（SES は `tests/session-start.test.js`、SET は `tests/setup-detect.test.js`、STA は `tests/advance-fix.test.js`、TDD-14 と、機能の番号の上限は `tests/limits.test.js`）。1 章の数は、これらを足す前のもの。
 
 ## 1. 今の状態
 
@@ -337,7 +337,7 @@
 | TDD-11 | `status`: T-01 だけ完了 | 待ちの表示が消え、T-02 に着手できる | 125項 126真 |
 | TDD-12 | `status`: すべて完了 | 「すべてのタスクが完了しました」 | 126偽 127真 |
 | TDD-13 | `status`: 2 つのタスクが互いを待っている | 「着手できるタスクがありません」 | 127偽 |
-| TDD-14 ★ | T-03 が、ない T-99 を待っている。`status` と `start 001-T-03` | 2 つの答えが合う（今は、`status` は着手できると出し、`start` は断る） | 125項 |
+| TDD-14（済） | T-03 が、ない T-99 を待っている。`status` と `start 001-T-03` | どちらも着手できないと答え、T-99 が tasks.md にないことを理由に出す | 125項 |
 | TDD-15 | `start`（引数なし） | 終了コード 1。「(指定なし)」 | 134項 |
 | TDD-16 | 完了したタスクを `start` | 終了コード 1。「もう完了しています」 | 138真 |
 | TDD-17 | green で製品コードを書いてから `back`。テストを直し、通るまま `red` | `red-after-back` として記録し、green へ進む | 187真 |
@@ -416,7 +416,7 @@ PRE-19 を直したあとも、pre-tool.js の `161真` は表に足さない。
 | --- | --- | --- |
 | 高（直した） | worktree で動く AI は、本体の `.ai-dev/config.json`・テンプレート・`specs/` の成果物と trace.md を `Write` で書きかえられる。シェルでも `specs/` に書けた。凍結・LOCK・`test_command` の守りをすり抜ける。`state.json` と PATH.md は止まる | PRE-21 FEN-25 |
 | 中（直した） | 読むだけのコマンドでも、`2>/dev/null` を付けるとテンプレートと判定ファイルの柵に止められる。直すときに、`touch` でテンプレートの場所にファイルを作れることも見つけ、止めるようにした | PRE-17 PRE-19 |
-| 低 | ないタスクを待つタスクについて、`tdd.js status` は着手できると出し、`start` は断る（ふつうは、先にトレースのリンク切れで止まる） | TDD-14 |
+| 低（直した） | ないタスクを待つタスクについて、`tdd.js status` は着手できると出し、`start` は断る（ふつうは、先にトレースのリンク切れで止まる） | TDD-14 |
 
 **決まったこと**
 
