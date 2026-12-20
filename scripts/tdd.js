@@ -114,16 +114,28 @@ function save(ctx) {
   c.saveState(ctx.root, ctx.state);
 }
 
+// まだ始められない理由になる、先に終わらせるタスク。status と start が同じ答えになるように、両方ここで決める。
+//   missing: tasks.md にない（待っても終わらない） / waiting: まだ終わっていない
+function unmetDeps(ctx, task) {
+  const missing = task.deps.filter((d) => !ctx.f.tdd[d]);
+  const waiting = task.deps.filter((d) => ctx.f.tdd[d] && ctx.f.tdd[d].step !== "done");
+  return { missing, waiting };
+}
+
 function cmdStatus(ctx) {
   console.log(`[ai-dev] ${ctx.state.current} の実装（TDD）`);
   for (const t of ctx.tasks) {
     const e = ctx.f.tdd[t.id];
-    const waiting = e.step === "pending" ? t.deps.filter((d) => ctx.f.tdd[d] && ctx.f.tdd[d].step !== "done") : [];
-    console.log(`- ${t.id} [${tdd.STEP_LABELS[e.step]}] ${t.title}${waiting.length ? `（${waiting.join("・")} の完了待ち）` : ""}`);
+    const { missing, waiting } = e.step === "pending" ? unmetDeps(ctx, t) : { missing: [], waiting: [] };
+    const why = [missing.length && `${missing.join("・")} が tasks.md にないため着手できません`, waiting.length && `${waiting.join("・")} の完了待ち`].filter(Boolean).join("。");
+    console.log(`- ${t.id} [${tdd.STEP_LABELS[e.step]}] ${t.title}${why ? `（${why}）` : ""}`);
   }
   const active = tdd.activeTask(ctx.f);
   if (active) return console.log(`着手中: ${active}（${tdd.STEP_LABELS[ctx.f.tdd[active].step]}）`);
-  const ready = ctx.tasks.filter((t) => ctx.f.tdd[t.id].step === "pending" && t.deps.every((d) => !ctx.f.tdd[d] || ctx.f.tdd[d].step === "done"));
+  const ready = ctx.tasks.filter((t) => {
+    const { missing, waiting } = unmetDeps(ctx, t);
+    return ctx.f.tdd[t.id].step === "pending" && !missing.length && !waiting.length;
+  });
   if (ready.length) console.log(`着手できるタスク: ${ready.map((t) => t.id).join("・")}`);
   else if (tdd.remaining(ctx.f).length === 0) console.log("すべてのタスクが完了しました。承認の質問に進めます。");
   else console.log("着手できるタスクがありません（依存関係を確かめてください）。");
@@ -137,7 +149,8 @@ function cmdStart(ctx, id) {
   if (active) fail(`${active} がまだ終わっていません（${tdd.STEP_LABELS[ctx.f.tdd[active].step]}）。1つずつ進めてください。`);
   const entry = ctx.f.tdd[id];
   if (entry.step === "done") fail(`${id} はもう完了しています。`);
-  const waiting = task.deps.filter((d) => !ctx.f.tdd[d] || ctx.f.tdd[d].step !== "done");
+  const { missing, waiting } = unmetDeps(ctx, task);
+  if (missing.length) fail(`${id} は始められません。先に終わらせるタスク ${missing.join("・")} が tasks.md にありません（番号の誤りか、タスクの抜けです。tasks.md は凍結されているので、直すには人が「差し戻し」を選ぶ必要があります）。`);
   if (waiting.length) fail(`${id} は ${waiting.join("・")} が終わってからです。`);
   mustTestCommand(ctx);
   entry.base = snap(ctx, task);

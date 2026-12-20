@@ -6,7 +6,7 @@ const path = require("path");
 const h = require("./helpers");
 const { checkRequest } = require("../scripts/lib/request-check");
 
-const TEMPLATE = fs.readFileSync(path.join(__dirname, "..", "templates", "request.md"), "utf8").replace(/\{\{feature\}\}/g, "001-memo").replace(/\{\{NNN\}\}/g, "001");
+const TEMPLATE = fs.readFileSync(path.join(__dirname, "..", "templates", "request.md"), "utf8").replace(/\r\n/g, "\n").replace(/\{\{feature\}\}/g, "001-memo").replace(/\{\{NNN\}\}/g, "001");
 
 function doc({ want = "", background = "", outOfScope = "", notes = "", ui = "", log = [] } = {}) {
   const put = (text, tag, value) => (value ? text.replace(new RegExp(`(<!-- EDIT:${tag} -->)\\n`), `$1\n${value}\n`) : text);
@@ -64,6 +64,14 @@ test("要望書の確認: 決定ログに言葉を「」でくくって書けば
 
 test("要望書の確認: 「具体的な」は「的な」と見なさない", () => {
   assert.equal(checkRequest(doc({ want: "具体的な件数（10件）を表示する。", background: BG })).ok, true);
+});
+
+test("見本の要望書（examples/calculator）: 今のひな形と固定部分が同じで、確認も通る", () => {
+  const { render, checkLock } = require("../scripts/lib/lock");
+  const read = (...p) => fs.readFileSync(path.join(__dirname, "..", ...p), "utf8");
+  const sample = read("examples", "calculator", "request.md");
+  assert.deepEqual(checkLock(render(read("templates", "request.md"), { NNN: "001", feature: "001-calculator" }), sample), { ok: true });
+  assert.deepEqual(checkRequest(sample), { ok: true, errors: [] });
 });
 
 function newFeature() {
