@@ -5,6 +5,7 @@
 コードの分かれ道をもとにした一覧なので、コードのことばで書いている。設計書との突き合わせと、日本語の操作・値の種類は [test-spec.md](test-spec.md) にある。
 
 **この一覧は、下の 3 件を直す前に測ったもの。** C1 の数と「対象分岐」の行番号は、直したあとのコードとは少しずれる。直したもの: PRE-21・FEN-25（worktree）、TDD-08（コミットの失敗）、「承認しない」の読み取り。テストは `tests/approval-worktree-commit.test.js`。
+そのあと、PRE-17・PRE-19（害のないリダイレクト）も直した（2026-12-20）。テストは `tests/harmless-redirect.test.js`。
 
 ## 1. 今の状態
 
@@ -59,9 +60,9 @@
 | PRE-14 | UI設計が作業中で ui.md を消し、`[approve:001:ui]` | 「成果物 … がありません」で止まる | 141真 |
 | PRE-15 | UI設計が作業中で ui.md の見出しを壊し、`[approve:001:ui]` | LOCK の理由で止まる | 143真 |
 | PRE-16 | `cd specs/001-login && touch plan-verdict.md`／`cat specs/001-login/plan-verdict.md` | 前者は「確認する AI だけが書けます」で止まる。後者は止めない | 157真 157項 |
-| PRE-17 ★ | `cat specs/001-login/plan-verdict.md 2>/dev/null`（読むだけ） | 止めない | 157真 |
+| PRE-17（済） | `cat specs/001-login/plan-verdict.md 2>/dev/null`（読むだけ） | 止めない | 157真 |
 | PRE-18 | `ls .ai-dev/templates` | 止めない | 161項 |
-| PRE-19 ★ | `ls .ai-dev/templates 2>/dev/null`（読むだけ） | 止めない | 161真 |
+| PRE-19（済） | `ls .ai-dev/templates 2>/dev/null`（読むだけ） | 止めない | 161真 |
 | PRE-20 | worktree（`.claude/worktrees/w1`、`.ai-dev/config.json` だけある）を `cwd` にして、本体の `state.json` を `Write` | 「state.json を直接編集しないでください」で止まる | 173真 |
 | PRE-21（済） | PRE-20 の場所から、本体の `.ai-dev/config.json`・`.ai-dev/templates/spec.md`・`specs/001-login/request.md`・`trace.md` を `Write` | 4 つとも止まる（本体の中で書くときと同じ） | － |
 | PRE-22 | ない機能の `specs/999-none/spec.md` を `Write` | 「state.json にありません」で止まる | 191真 |
@@ -403,7 +404,7 @@
 | state.js | 318偽 | `advance` できる工程では、トレースの結果が必ずある |
 | tdd.js | 107真 | `git commit --allow-empty` なので「変更がない」失敗が起きない |
 
-PRE-19 の不具合を直すと、pre-tool.js の `161真` も通らなくなる（本当の書きかえは先に `fences.js` が止める）。そのときは、この表に足すか、その確認を消す。
+PRE-19 を直したあとも、pre-tool.js の `161真` は表に足さない。`touch .ai-dev/templates/a.md` は `fences.js` では止まらず、ここで止めるため（PRE-19 と同じときに足した。それまでは止まっていなかった）。
 
 ## 5. ケースを作るときに見つけたこと
 
@@ -412,7 +413,7 @@ PRE-19 の不具合を直すと、pre-tool.js の `161真` も通らなくなる
 | 重さ | 内容 | ケース |
 | --- | --- | --- |
 | 高（直した） | worktree で動く AI は、本体の `.ai-dev/config.json`・テンプレート・`specs/` の成果物と trace.md を `Write` で書きかえられる。シェルでも `specs/` に書けた。凍結・LOCK・`test_command` の守りをすり抜ける。`state.json` と PATH.md は止まる | PRE-21 FEN-25 |
-| 中 | 読むだけのコマンドでも、`2>/dev/null` を付けるとテンプレートと判定ファイルの柵に止められる | PRE-17 PRE-19 |
+| 中（直した） | 読むだけのコマンドでも、`2>/dev/null` を付けるとテンプレートと判定ファイルの柵に止められる。直すときに、`touch` でテンプレートの場所にファイルを作れることも見つけ、止めるようにした | PRE-17 PRE-19 |
 | 低 | ないタスクを待つタスクについて、`tdd.js status` は着手できると出し、`start` は断る（ふつうは、先にトレースのリンク切れで止まる） | TDD-14 |
 
 **決まったこと**

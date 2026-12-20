@@ -75,8 +75,15 @@ const WRITE_VERB = new RegExp(
 const DELETE_VERB = /(\brm\b|\bdel\b|\brmdir\b|\brd\b|Remove-Item|\bgit(?:\.exe)?\s+clean\b)/i;
 
 // 害のない書き方（2>&1・>/dev/null・2>$null・>nul）は、書きかえとみなさない。
+// 行き先の語がそこで終わるときだけ外す（bash の >$null"specs/a.md" は、つながって specs/a.md に書くため）。
+const REDIRECT_END = String.raw`(?=["'\x60]?(?:[\s;&|()<>{},\]]|$))`;
+const HARMLESS_REDIRECT = new RegExp(String.raw`(?:\d*>&\d+|&>\s*/dev/null|\d*>>?\s*(?:/dev/null|nul))${REDIRECT_END}`, "gi");
+const NULL_VAR_REDIRECT = new RegExp(String.raw`\d*>>?\s*\$null${REDIRECT_END.replace("\\x60", "")}`, "gi");
+// bash では $null はただの変数なので、null に値を入れている書き方があれば、>$null を害のないものとみなさない。
+const NULL_VAR_SET = /(?<![\w$/])null(?:\+?=(?!=)|\s+in\b)|\b(?:read|mapfile|readarray|printf\s+-v)\b[^;&|\n]*\snull\b/;
 function dropHarmlessRedirects(text) {
-  return text.replace(/\d*>&\d+|&>\s*\/dev\/null|\d*>>?\s*(?:\/dev\/null|\$null|nul)(?![\w./\\])/gi, " ");
+  const t = text.replace(HARMLESS_REDIRECT, " ");
+  return NULL_VAR_SET.test(text) ? t : t.replace(NULL_VAR_REDIRECT, " ");
 }
 
 function writes(text) {
@@ -534,4 +541,4 @@ function check(input, projectDir) {
   return checkFile(tool, ti, projectDir, cfg);
 }
 
-module.exports = { check, checkCommand, outsideWorktreeReason, isSecretName, aiDevKind, PLUGIN_ROOT, STATE_REASON, CONFIG_REASON };
+module.exports = { check, checkCommand, dropHarmlessRedirects, outsideWorktreeReason, isSecretName, aiDevKind, PLUGIN_ROOT, STATE_REASON, CONFIG_REASON };
