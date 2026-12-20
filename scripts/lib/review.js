@@ -105,7 +105,8 @@ function dirtyFiles(root) {
 }
 
 function parseCoverage(text) {
-  const pipe = text.match(/All files\s*\|\s*(\d+(?:\.\d+)?)/);
+  // c8・jest は「All files」、Node 標準（--experimental-test-coverage）は「all files」と出す。
+  const pipe = text.match(/All files\s*\|\s*(\d+(?:\.\d+)?)/i);
   if (pipe) return parseFloat(pipe[1]);
   const lines = text.split(/\r?\n/).filter((l) => /TOTAL|Statements|Lines|Total/i.test(l)).reverse();
   for (const l of lines) {
