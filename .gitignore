@@ -1,1 +1,3 @@
 node_modules/
+# Repomix がリポジトリ全体を 1 つにまとめた出力
+repomix-output.*
