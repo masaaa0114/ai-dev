@@ -10,6 +10,8 @@ const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
 
+const questions = require("./lib/questions");
+
 const PLUGIN_TEMPLATES = path.join(__dirname, "..", "templates");
 const GITIGNORE_LINES = [".ai-dev/state.json", ".ai-dev/hook-errors.log", "PATH.md", ".claude/worktrees/"];
 const DENY_RULES = [
@@ -50,6 +52,8 @@ function detect(root) {
     lint_command: "",
     coverage_min: 80,
     coverage_command: "",
+    // AI が質問するときに見るファイル（人が自由に編集できる）の場所。
+    question_context: questions.DEFAULT_PATH,
     // このアプリで高リスクとする場所（パスの一部。例: "src/billing/"）。決まった場所（認証・お金・DB の形など）は lib/risk.js が見る。
     risk: { high_paths: [] },
     profiles: {
@@ -98,6 +102,7 @@ function detect(root) {
   }
   if (!config.test_command) reasons.test_command = "見つからなかった（人に聞く）";
   if (!config.lint_command) reasons.lint_command = "見つからなかった（人に聞く）";
+  reasons.question_context = "AI が質問するときに見るファイル。中身は自由に編集でき、別のファイルのパスにも変えられる";
   reasons.coverage_min = "標準の値 [推定]";
   reasons.profiles = "標準の値（安定型=sonnet、探索型=opus）";
   reasons.phase_profiles = "標準の値（plan と ui が探索型、ほかは安定型）";
@@ -184,11 +189,20 @@ function apply(root, sets) {
   if (writeIfMissing(path.join(root, "docs", "non-functional.md"), fs.readFileSync(nfr, "utf8"))) done.push("docs/non-functional.md を作りました（非機能要件。空欄はおすすめになります）");
   if (writeIfMissing(path.join(root, "docs", "decisions.md"), "# 決定事項（機能をまたぐもの）\n\n| 日付 | 決定 | 理由 | 没案 | 決定者 |\n| --- | --- | --- | --- | --- |\n")) done.push("docs/decisions.md を作りました");
 
+  const placed = placeQuestions(root);
+  if (placed) done.push(`質問集 ${placed} を作りました（AI が質問するときに見ます。自由に編集できます）`);
+
   const common = require("./lib/common");
   common.saveState(root, common.emptyState());
   done.push(".ai-dev/state.json と PATH.md を作りました（どちらも git では管理しません）");
   for (const n of HUMAN_NOTES) done.push(`人へのお願い: ${n}`);
   return done;
+}
+
+// 設定（question_context）のパスに質問集がなければ、ひな形を置く。人が編集したものは上書きしない。置いたら、そのパスを返す。
+function placeQuestions(root) {
+  const file = questions.projectPath(root);
+  return writeIfMissing(file, fs.readFileSync(questions.PLUGIN_FILE, "utf8")) ? file : null;
 }
 
 // プラグインの templates/ の新しいものを、準備済みのプロジェクトの .ai-dev/templates/ に届ける。
@@ -210,6 +224,7 @@ function syncTemplates(root, overwrite) {
       res.overwritten.push(f);
     } else res.differs.push(f);
   }
+  res.questions = placeQuestions(root);
   return res;
 }
 
@@ -227,6 +242,7 @@ function main() {
       if (r.copied.length) lines.push(`コピーしました: ${r.copied.join(", ")}`);
       if (r.overwritten.length) lines.push(`上書きしました: ${r.overwritten.join(", ")}`);
       if (r.differs.length) lines.push(`内容が違います（上書きしていません。上書きするなら --overwrite）: ${r.differs.join(", ")}`);
+      if (r.questions) lines.push(`質問集 ${r.questions} を置きました。自由に編集できます。場所は .ai-dev/config.json の question_context で変えられます（行がなければ人が足します）。`);
       if (!r.copied.length && !r.overwritten.length && !r.differs.length) lines.push("テンプレートはすべて最新です。");
       lines.push(SYNC_NOTE);
       console.log(lines.map((l) => `[ai-dev] ${l}`).join("\n"));

@@ -8,6 +8,7 @@
 // 中身が具体的か、各項目に理由があるかは、機械では測りきれないので、進行役（/ai-dev:dev）の事前確認で人に聞く。
 const { editBlock, parseTable } = require("./trace");
 const { toLf } = require("./lock");
+const { questionErrors } = require("./questions");
 
 const SECTIONS = { want: "やりたいこと", background: "背景・なぜやりたいか", "out-of-scope": "やらないこと", notes: "補足" };
 // 画面のイメージ（ui）は、好みや雰囲気を書く欄で、UI設計の流れで詰めるので、あいまいでもよい。
@@ -78,4 +79,10 @@ function checkRequest(text) {
   return { ok: errors.length === 0, errors };
 }
 
-module.exports = { checkRequest, VAGUE, UNDECIDED };
+// 要望書の中身（checkRequest）に加え、質問集の質問を人に聞き終えたかも確かめる。承認・request-check・show はこちらを使う。
+function checkRequestDoc(root, text) {
+  const errors = [...checkRequest(text).errors, ...questionErrors(root, toLf(text), "request")];
+  return { ok: errors.length === 0, errors };
+}
+
+module.exports = { checkRequest, checkRequestDoc, VAGUE, UNDECIDED };

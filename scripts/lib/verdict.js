@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const c = require("./common");
+const { questionErrors } = require("./questions");
 
 // ファイル名 → 書いてよいエージェント（改名前の名前も読む）。
 const WRITERS = {
@@ -54,6 +55,9 @@ function planBlocker(root, id, f) {
   const basis = f.verdict_basis && f.verdict_basis[name];
   if (!basis || !fs.existsSync(plan) || basis !== hash(plan)) return "実装計画の確認のあとに、plan.md が変わっています（ai-dev:plan-check を呼び直してください）。";
   if (!/^判定[:：]\s*合格\s*$/m.test(fs.readFileSync(file, "utf8"))) return `実装計画の確認が合格していません（${name} の指摘を直して、ai-dev:plan-check を呼び直してください）。`;
+  // 人に聞いていない質問が残っていたら、AI が推測で決めた計画のまま進めない。
+  const asked = questionErrors(root, fs.readFileSync(plan, "utf8"), "plan");
+  if (asked.length) return `plan.md: ${asked.join("\n- ")}`;
   return null;
 }
 

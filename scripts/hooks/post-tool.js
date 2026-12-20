@@ -121,7 +121,7 @@ function apply(root, state, num, phase, answer) {
   }
   if (decision === "approve" && phase === "request") {
     const doc = path.join(root, "specs", id, c.PHASE_FILES.request);
-    const r = fs.existsSync(doc) ? require("../lib/request-check").checkRequest(fs.readFileSync(doc, "utf8")) : { ok: false, errors: ["request.md がありません。"] };
+    const r = fs.existsSync(doc) ? require("../lib/request-check").checkRequestDoc(root, fs.readFileSync(doc, "utf8")) : { ok: false, errors: ["request.md がありません。"] };
     if (!r.ok) return `[ai-dev] ${id}: 要望書の「承認」は記録できません。先に人に確かめてください。\n- ${r.errors.join("\n- ")}`;
   }
   if (decision === "approve" && phase === "plan") {

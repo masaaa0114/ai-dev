@@ -44,6 +44,7 @@ function hook(root, name, input) {
   return {
     code: r.status,
     denied: !!(h && h.permissionDecision === "deny"),
+    asked: !!(h && h.permissionDecision === "ask"),
     reason: h && h.permissionDecisionReason,
     context: h && h.additionalContext,
   };
@@ -62,11 +63,18 @@ function read(root, rel) {
 // 要望書の確認（やりたいこと・背景が書かれ、あいまいな言葉がない）を通る中身。要望書がまだ空のときだけ書く。
 const VALID_WANT = "登録済みの利用者が、ログイン画面でメールアドレスとパスワードを入れて「ログイン」を押すと、自分のホーム画面が表示される。\n間違っていたときは、画面に「メールアドレスかパスワードが違います」と表示する。";
 const VALID_BACKGROUND = "今はだれでもホーム画面を開けてしまい、他の人のデータが見えてしまうため。";
+// 「質問の記録」がまだ空なら、人が「ここまででOK」を選んだ行を書く（質問集の確認を通る形）。
+function skipQuestions(file) {
+  if (!fs.existsSync(file)) return;
+  const text = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, text.replace(/(<!-- EDIT:questions -->\r?\n.*\r?\n\| --- .*)(\r?\n)(<!-- \/EDIT:questions -->)/, "$1$2| 残り | | スキップ | |$2$3"));
+}
 // 要望書の「やりたいこと」「背景」が空なら、確認を通る中身を書く。
 function fillRequest(root, num) {
   const dir = fs.existsSync(path.join(root, "specs")) && fs.readdirSync(path.join(root, "specs")).find((d) => d.startsWith(num + "-"));
   const file = dir && path.join(root, "specs", dir, "request.md");
   if (!file || !fs.existsSync(file)) return;
+  skipQuestions(file);
   const text = fs.readFileSync(file, "utf8");
   if (!/<!-- EDIT:want -->\r?\n<!-- \/EDIT:want -->/.test(text)) return;
   fs.writeFileSync(
@@ -88,6 +96,7 @@ function answer(root, num, phase, label) {
 // 承認の質問を出そうとした、という PreToolUse の入力で pre-tool.js を動かす。
 function ask(root, num, phase, extra = {}) {
   if (phase === "request") fillRequest(root, num);
+  if (phase === "ui") for (const d of fs.readdirSync(path.join(root, "specs"))) if (d.startsWith(num + "-")) skipQuestions(path.join(root, "specs", d, "ui.md"));
   const question = `[approve:${num}:${phase}] テスト`;
   return hook(root, "pre-tool.js", {
     tool_name: "AskUserQuestion",
@@ -150,9 +159,10 @@ function aiReview(root, verdict = "合格") {
 // 確認役の AI が編集ツールで書いた、という状態（ファイルと PostToolUse の記録）を作る。
 function writeVerdict(root, name, agentType, content) {
   const file = path.join(root, "specs/001-login", name);
+  if (name === "plan-verdict.md") skipQuestions(path.join(root, "specs/001-login/plan.md"));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, content);
   hook(root, "post-tool.js", { tool_name: "Write", tool_input: { file_path: file, content }, agent_id: "a1", agent_type: agentType });
 }
 
-module.exports = { fillRequest, writeVerdict, aiReview, makeProject, node, hook, state, read, answer, ask, git, projectInImplement, rewind, answerRewind };
+module.exports = { fillRequest, skipQuestions, writeVerdict, aiReview, makeProject, node, hook, state, read, answer, ask, git, projectInImplement, rewind, answerRewind };

@@ -10,8 +10,9 @@ const trace = require("../lib/trace");
 const tdd = require("../lib/tdd");
 const review = require("../lib/review");
 const verdict = require("../lib/verdict");
-const { checkRequest } = require("../lib/request-check");
-const { readInput, deny, logError } = require("../lib/hookio");
+const { checkRequestDoc } = require("../lib/request-check");
+const { questionErrors, projectPath } = require("../lib/questions");
+const { readInput, deny, askHuman, logError } = require("../lib/hookio");
 const fences = require("../lib/fences");
 
 const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
@@ -115,7 +116,7 @@ function checkApprovalQuestion(root, input, ti) {
     }
     // 要望書: 空の欄や、あいまいな言葉・未決の言葉が残っていたら、承認を求められない（AI が補ったり仮定したりして進めないように）。
     if (phase === "request") {
-      const r = checkRequest(fs.readFileSync(path.join(root, "specs", id, file), "utf8"));
+      const r = checkRequestDoc(root, fs.readFileSync(path.join(root, "specs", id, file), "utf8"));
       if (!r.ok) deny(`要望書に、先へ進む前に人に確かめることが ${r.errors.length}件あります（state.js request-check で確かめられます）。\n- ${r.errors.join("\n- ")}`);
     }
     // トレース: 漏れ・リンク切れ・ID の重複などがあれば、承認を求められない（警告は止めない）。
@@ -150,6 +151,8 @@ function checkUiApproval(root, id, f) {
   if (!fs.existsSync(doc)) deny(`成果物 specs/${id}/${name} がありません。`);
   const r = lockResult(root, id, name, fs.readFileSync(doc, "utf8"));
   if (!r.ok) deny(`specs/${id}/${name}: ${r.reason}`);
+  const asked = questionErrors(root, fs.readFileSync(doc, "utf8"), "ui");
+  if (asked.length) deny(`UI設計に、先に人に確かめることがあります（state.js questions ui で確かめられます）。\n- ${asked.join("\n- ")}`);
   const t = trace.traceFeature(root, id, f.phase);
   if (t && t.errors.length) {
     deny(`トレースに問題が ${t.errors.length}件あります。直してから承認を求めてください（state.js trace で確かめられます）。\n- ${t.errors.join("\n- ")}`);
@@ -196,6 +199,9 @@ function checkEdit(root, tool, ti) {
   const um = rel.match(/^specs\/(\d{3}-[^/]+)\/(ui|design)\.md$/i);
   const ud = rel.match(/^specs\/(\d{3}-[^/]+)\/(ui|design)\/.+/i);
   if (um || ud) return checkUiEdit(root, tool, ti, abs, (um || ud)[1], um ? `${um[2].toLowerCase()}.md` : null);
+
+  // 質問集: AI が質問を減らして先へ進めないように、書きかえるたびに人の許可を求める（人が自分で編集するのは自由）。
+  if (c.norm(abs) === c.norm(c.realPath(projectPath(root)))) askHuman("質問集（AI が人に聞くことの一覧）を書きかえようとしています。変更の中身を見て、よければ許可してください。");
 
   const info = c.phaseFileInfo(root, abs);
   if (!info) return checkTddEdit(root, abs);

@@ -308,6 +308,8 @@ const SPECS_REASON =
 const INLINE_REASON =
   "コマンドの中のコード（node -e・python -c・ヒアドキュメント・REPL など）で、ファイルを書きかえることはできません。ファイルは編集ツール（Edit/Write）で書きます（工程・TDD の段階の確認が効くように）。";
 
+const QUESTIONS_REASON = "質問集（config.json の question_context）は、シェルのコマンドでは書きかえられません。編集ツール（Edit/Write）で書き、人の許可をもらってください。";
+
 // .ai-dev/ の中のどこか（止める理由）。中でなければ null。
 function aiDevKind(rel) {
   const r = rel.replace(/\\/g, "/");
@@ -338,7 +340,9 @@ function protectedReason(t, projectDir, cwd) {
     const m = raw.match(/(?:^|\/)(\.ai-dev(?:\/.*)?)$/i);
     return aiDevKind(m ? m[1] : ".ai-dev") || AI_DEV_REASON;
   }
+  const guide = c.norm(c.realPath(require("./questions").projectPath(projectDir)));
   for (const base of [cwd, projectDir]) {
+    if (c.norm(resolveReal(base, t)) === guide) return QUESTIONS_REASON;
     const rel = path.relative(projectDir, resolveReal(base, t)).replace(/\\/g, "/");
     if (rel.startsWith("..") || path.isAbsolute(rel)) continue;
     const kind = aiDevKind(rel);

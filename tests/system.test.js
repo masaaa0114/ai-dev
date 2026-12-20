@@ -71,6 +71,7 @@ function approve(root, phase) {
 // 確認役の AI（plan-check・review）が編集ツールで判定を書く。
 function verdict(root, name, agentType, content) {
   const file = abs(root, `${DIR}/${name}`);
+  if (name === "plan-verdict.md") h.skipQuestions(abs(root, `${DIR}/plan.md`));
   fs.writeFileSync(file, content);
   h.hook(root, "post-tool.js", { tool_name: "Write", tool_input: { file_path: file, content }, agent_id: "a1", agent_type: agentType });
 }
@@ -79,6 +80,7 @@ const WANT = "利用者が名前を入れて「あいさつ」を押すと、画
 const BACKGROUND = "受付の画面で、来た人の名前を呼んで出迎えたいが、今は手で書いた紙を見せていて手間がかかるため。";
 function fillRequest(root, want = WANT, background = BACKGROUND) {
   const rel = `${DIR}/request.md`;
+  h.skipQuestions(abs(root, rel));
   let t = fs.readFileSync(abs(root, rel), "utf8");
   t = t.replace(/(<!-- EDIT:want -->\n)[\s\S]*?(<!-- \/EDIT:want -->)/, `$1${want}\n$2`);
   t = t.replace(/(<!-- EDIT:background -->\n)[\s\S]*?(<!-- \/EDIT:background -->)/, `$1${background}\n$2`);
