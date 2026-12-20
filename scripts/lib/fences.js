@@ -20,6 +20,7 @@ function resolveReal(base, p) {
   return c.realPath(path.resolve(base, c.fromMsys(p)));
 }
 
+// child が parent と同じか、その中にあるか。
 function inside(child, parent) {
   const c = norm(child);
   const p = norm(parent);
@@ -28,6 +29,7 @@ function inside(child, parent) {
 
 // --- 設定 -------------------------------------------------------------
 
+// .ai-dev/config.json の fences（本物の DB・秘密のファイル・使ってよい MCP）を読む。
 function loadFenceConfig(projectDir) {
   const file = path.join(projectDir, ".ai-dev", "config.json");
   if (!fs.existsSync(file)) return { real_db: [], secret_files: [], allowed_mcp: [] };
@@ -37,6 +39,7 @@ function loadFenceConfig(projectDir) {
   return { real_db: list(f.real_db), secret_files: list(f.secret_files), allowed_mcp: list(f.allowed_mcp) };
 }
 
+// 文字列の配列だけを取り出す（それ以外は空の配列）。
 function list(v) {
   return Array.isArray(v) ? v.filter((x) => typeof x === "string" && x) : [];
 }
@@ -48,6 +51,7 @@ function list(v) {
 const GIT_OPT = String.raw`(?:(?:-C|-c)\s*(?:"[^"]*"|'[^']*'|\S+)\s+|--(?:git-dir|work-tree|namespace|exec-path|super-prefix|config-env|attr-source)(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)\s+|--[\w-]+(?:=\S+)?\s+|-[pPh]\s+)`;
 const GIT = String.raw`(?:^|[\s;&|("'\x60/\\])git(?:\.exe)?["']?\s+${GIT_OPT}*["']?`;
 
+// git のサブコマンド（オプションを挟んだ書き方も含む）に当たる正規表現を作る。
 function gitSub(sub, rest = "", flags = "i") {
   return new RegExp(GIT + sub + String.raw`(?![\w-])` + rest, flags);
 }
@@ -59,6 +63,7 @@ function tokens(cmd) {
     .filter(Boolean);
 }
 
+// パスの最後の名前（ファイル名）を返す。
 function baseName(token) {
   const parts = token.split(/[\\/]+/).filter(Boolean);
   return parts.length ? parts[parts.length - 1] : token;
@@ -81,11 +86,13 @@ const HARMLESS_REDIRECT = new RegExp(String.raw`(?:\d*>&\d+|&>\s*/dev/null|\d*>>
 const NULL_VAR_REDIRECT = new RegExp(String.raw`\d*>>?\s*\$null${REDIRECT_END.replace("\\x60", "")}`, "gi");
 // bash では $null はただの変数なので、null に値を入れている書き方があれば、>$null を害のないものとみなさない。
 const NULL_VAR_SET = /(?<![\w$/])null(?:\+?=(?!=)|\s+in\b)|\b(?:read|mapfile|readarray|printf\s+-v)\b[^;&|\n]*\snull\b/;
+// 害のないリダイレクトを外した文字列を返す。残った > は、書きこみとして扱う。
 function dropHarmlessRedirects(text) {
   const t = text.replace(HARMLESS_REDIRECT, " ");
   return NULL_VAR_SET.test(text) ? t : t.replace(NULL_VAR_REDIRECT, " ");
 }
 
+// コマンドが、ファイルを書きかえる・消す・動かす書き方を含むか。
 function writes(text) {
   return WRITE_VERB.test(dropHarmlessRedirects(text));
 }
@@ -105,12 +112,14 @@ const SECRET_NAMES = [
 // 見本のファイルは秘密ではない。
 const SECRET_SAMPLE = /\.(example|sample|template|dist)$/i;
 
+// ファイル名が秘密のファイル（.env・鍵など、または設定で指定したもの）か。見本のファイルは除く。
 function isSecretName(name, cfg) {
   if (SECRET_SAMPLE.test(name)) return false;
   if (SECRET_NAMES.some((re) => re.test(name))) return true;
   return cfg.secret_files.some((s) => baseName(s).toLowerCase() === name.toLowerCase());
 }
 
+// パスが秘密のファイルか（名前、または設定で指定したパスで判断する）。
 function isSecretPath(abs, cfg, projectDir) {
   if (isSecretName(baseName(abs), cfg)) return true;
   return cfg.secret_files.some((s) => norm(path.resolve(projectDir, s)) === norm(abs));
@@ -120,6 +129,7 @@ const SECRET_REASON = "秘密のファイル（.env や鍵のファイル）は�
 
 // --- 本物の DB ----------------------------------------------------------
 
+// 設定で指定した本物の DB のファイル名（小文字）の一覧。
 function realDbNames(cfg) {
   return cfg.real_db.map((p) => baseName(p).toLowerCase());
 }
@@ -348,6 +358,7 @@ function deletesWholeProject(toks, projectDir, cwd) {
   });
 }
 
+// コマンドが .ai-dev/・specs/ などの守るファイルを書きかえる・消す、プロジェクトをまるごと消す、その場で動かすコードでファイルを書く、ときに理由を返す。
 function aiDevCommandReason(text, toks, projectDir, cwd, inline, main) {
   const w = writes(text);
   // git でファイルを戻す・消す書き方も、書きかえとみなす（古い成果物に戻せないように）。
@@ -452,6 +463,7 @@ function secretWouldBeCommitted(cmd, projectDir, cfg) {
 const SCRIPT_EXT = /\.(sh|bash|zsh|ps1|psm1|bat|cmd)$/i;
 const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
+// ファイルを使うツール（Read・Edit・Write・Grep など）: 秘密のファイル・本物の DB・柵の設定・.ai-dev/ の中・スクリプトに隠した止める操作を止める。
 function checkFile(tool, ti, projectDir, cfg) {
   const target = ti.file_path || ti.notebook_path || ti.path;
   if (target && typeof target === "string") {
@@ -484,6 +496,7 @@ function globHitsSecret(g, cfg) {
   return [g, g.replace(/[*?]/g, ""), g.replace(/[*?]/g, "x")].some((n) => n && isSecretName(n, cfg));
 }
 
+// 編集ツールの入力から、書き込む新しい内容を取り出す。
 function newText(ti) {
   if (typeof ti.content === "string") return ti.content;
   if (typeof ti.new_source === "string") return ti.new_source;
@@ -502,10 +515,12 @@ const MCP_FS = /(file|dir|directory|folder|path|branch|commit|ref|tag|content)/i
 const MCP_REASON =
   "外部の道具（MCP）での push・マージ・ファイルやブランチの書きかえは、止めています。使う必要があるときは、人が .ai-dev/config.json の fences.allowed_mcp に道具の名前を足してください（リモートの main は、GitHub の Branch Protection でも守ってください）。";
 
+// MCP の道具が、設定の allowed_mcp で許されているか（* で前方一致）。
 function mcpAllowed(tool, cfg) {
   return cfg.allowed_mcp.some((a) => tool === a || (a.endsWith("*") && tool.startsWith(a.slice(0, -1))));
 }
 
+// MCP の道具: パスらしい引数が守るファイルを指していないか、push・マージ・ファイルの書きかえの道具でないかを確かめる。
 function checkMcp(tool, ti, projectDir, cfg) {
   // パスらしい引数が、秘密のファイルや柵の設定を指していないか。
   for (const [k, v] of Object.entries(ti || {})) {
@@ -520,6 +535,7 @@ function checkMcp(tool, ti, projectDir, cfg) {
   return null;
 }
 
+// REPL の入力から、動かすコードの文字列を取り出す。
 function replText(ti) {
   for (const k of ["code", "command", "source", "script", "input"]) if (typeof (ti || {})[k] === "string") return ti[k];
   return JSON.stringify(ti || {});

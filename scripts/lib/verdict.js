@@ -17,6 +17,7 @@ const WRITERS = {
 // （レビューの判定は、中に書かれた「コミット: <SHA>」でコードの鮮度を確かめる。lib/review.js）
 const BASIS = { "plan-verdict.md": "plan.md", "design-check.md": "plan.md" };
 
+// ファイルの中身（改行は LF にそろえる）の SHA-256 を返す。
 function hash(file) {
   return crypto.createHash("sha256").update(fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n")).digest("hex");
 }
@@ -37,6 +38,7 @@ function record(root, state, filePath, agentType) {
   return true;
 }
 
+// 判定ファイルが、確認役が書いたときの内容のままか（記録したハッシュと同じか）。
 function trusted(root, id, f, name) {
   const file = path.join(root, "specs", id, name);
   return fs.existsSync(file) && !!(f.verdicts && f.verdicts[name] === hash(file));

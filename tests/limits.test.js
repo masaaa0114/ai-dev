@@ -6,6 +6,7 @@ const path = require("path");
 const h = require("./helpers");
 const p = require("./light-project");
 
+// tasks.md の表の 1 行を作る。
 const row = (id, deps) => `| ${id} | やること | 001-AC-01-01 | 001-SPEC-01 | tests/a.test.js | ${deps} |`;
 
 test("TDD-14 ないタスクを待つタスク: status も start も着手できないと答え、ない番号を出す", () => {

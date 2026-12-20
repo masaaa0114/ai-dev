@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const h = require("./helpers");
 
+// SessionStart のフックを動かす。
 const start = (root) => h.hook(root, "session-start.js", { hook_event_name: "SessionStart" });
 
 test("SES-01 準備していないプロジェクト: 何も出さない", () => {

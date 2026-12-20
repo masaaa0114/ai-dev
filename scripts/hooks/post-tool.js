@@ -11,6 +11,7 @@ const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
 const REWIND_MARK = /\[rewind:(\d{3})\]/;
 const RETRY_MARK = /\[retry:(\d{3})\]/;
 
+// フックの入口。AskUserQuestion の答えを、質問の印（[approve]・[rewind]・[retry]）ごとに記録する。ほかのツールなら、確認役の判定を記録する。
 async function main() {
   const input = await readInput();
   if (input.tool_name !== "AskUserQuestion") return recordVerdict(input);
@@ -98,6 +99,7 @@ function recordVerdict(input) {
   }
 }
 
+// 承認の質問（[approve:NNN:工程]）への答えを記録する。承認なら次の工程へ、差し戻しなら前の工程へ戻す。承認できない状態なら記録しない。
 function apply(root, state, num, phase, answer) {
   const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
   const f = id && state.features[id];
@@ -243,6 +245,7 @@ function applyRewind(root, state, num, answer) {
 const APPROVED = /^承認(します|する|です|でお願いします)?([（(](推奨|おすすめ|Recommended)[）)])?[。．.！!]*$/i;
 const NEGATED = /^(差し?戻[しさ]?|戻さ|却下|一時中断|中断)(は|を)?(し|でき|出来)?(ない|ません|不可|不要)/;
 
+// 人の答えを approve・reject・pause・revise・other に分ける。
 function classify(answer) {
   const a = answer.trim().replace(/\s+/g, "");
   if (APPROVED.test(a)) return "approve";

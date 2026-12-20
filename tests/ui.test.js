@@ -20,15 +20,20 @@ function atSpec() {
   assert.equal(h.state(root).features["001-login"].phase, "spec");
   return root;
 }
+// spec の工程まで進め、UI設計の流れを始める。
 const withUi = () => {
   const root = atSpec();
   assert.equal(h.node(root, "state.js", ["ui", "start"]).code, 0);
   return root;
 };
+// Edit で書きかえようとした、という入力で pre-tool.js を動かす。
 const edit = (root, file, old_string, new_string) =>
   h.hook(root, "pre-tool.js", { tool_name: "Edit", tool_input: { file_path: path.join(root, file), old_string, new_string } });
+// モックを書こうとした、という入力で pre-tool.js を動かす。
 const writeMock = (root) => h.hook(root, "pre-tool.js", { tool_name: "Write", tool_input: { file_path: path.join(root, MOCK), content: "<html></html>" } });
+// state.json の 001-login の UI設計の記録を返す。
 const uiState = (root) => h.state(root).features["001-login"].ui;
+// state.json の 001-login の記録を、テストの都合で書きかえる。
 const patchState = (root, fn) => {
   const p = path.join(root, ".ai-dev", "state.json");
   const s = JSON.parse(fs.readFileSync(p, "utf8"));

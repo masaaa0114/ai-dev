@@ -8,6 +8,7 @@ const { checkRequest } = require("../scripts/lib/request-check");
 
 const TEMPLATE = fs.readFileSync(path.join(__dirname, "..", "templates", "request.md"), "utf8").replace(/\r\n/g, "\n").replace(/\{\{feature\}\}/g, "001-memo").replace(/\{\{NNN\}\}/g, "001");
 
+// テンプレートの EDIT の範囲に、指定した中身を入れた要望書を作る。
 function doc({ want = "", background = "", outOfScope = "", notes = "", ui = "", log = [] } = {}) {
   const put = (text, tag, value) => (value ? text.replace(new RegExp(`(<!-- EDIT:${tag} -->)\\n`), `$1\n${value}\n`) : text);
   let t = TEMPLATE;
@@ -74,20 +75,24 @@ test("見本の要望書（examples/calculator）: 今のひな形と固定部�
   assert.deepEqual(checkRequest(sample), { ok: true, errors: [] });
 });
 
+// 準備済みのプロジェクトに、機能 001-memo を作る。
 function newFeature() {
   const root = h.makeProject();
   assert.equal(h.node(root, "state.js", ["new", "memo"]).code, 0);
   return root;
 }
 
+// 要望書を書きかえる。
 function writeRequest(root, text) {
   fs.writeFileSync(path.join(root, "specs/001-memo/request.md"), text);
 }
 
+// 要望書の承認の質問を出そうとした、という入力で pre-tool.js を動かす。
 function rawAsk(root) {
   return h.hook(root, "pre-tool.js", { tool_name: "AskUserQuestion", tool_input: { questions: [{ question: "[approve:001:request] テスト", header: "承認", options: [], multiSelect: false }] } });
 }
 
+// 要望書の承認の質問に答えた、という入力で post-tool.js を動かす。
 function rawAnswer(root, label) {
   const question = "[approve:001:request] テスト";
   const ti = { questions: [{ question, header: "承認", options: [], multiSelect: false }], answers: { [question]: label } };

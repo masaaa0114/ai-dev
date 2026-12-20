@@ -3,6 +3,7 @@ const path = require("path");
 const c = require("../lib/common");
 const { readInput, addContext, logError } = require("../lib/hookio");
 
+// フックの入口。ai-dev のプロジェクトなら、scripts の場所と作業中の機能を Claude に伝える。
 async function main() {
   const input = await readInput();
   const root = c.findProjectRoot(input.cwd);

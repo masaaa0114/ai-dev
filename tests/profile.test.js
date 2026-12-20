@@ -1,3 +1,4 @@
+// 工程ごとの型（探索型・安定型）とモデルの決め方（lib/profile.js）のテスト。既定の割り当て・config での変更・間違った指定のエラーを確かめる。
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");

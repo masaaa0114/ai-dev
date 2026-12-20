@@ -25,10 +25,12 @@ const VAGUE = [
 // 決まっていないことを示す言葉。
 const UNDECIDED = ["未定", "未確認", "要検討", "検討中", "あとで決", "後で決", "要相談", "決まっていない", "TBD", "TODO"];
 
+// HTML のコメント（<!-- -->）を取り除く。
 function stripComments(s) {
   return s.replace(/<!--[\s\S]*?-->/g, "");
 }
 
+// EDIT の範囲の中身を、コメントを除いて取り出す。
 function body(text, name) {
   return stripComments(editBlock(text, name)).trim();
 }

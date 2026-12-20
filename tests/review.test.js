@@ -1,3 +1,4 @@
+// レビューと受け入れの工程のテスト。機械チェック（AC とテストの対応・blocker・カバレッジ・コードの鮮度）、受け入れの項目、差し戻しと修正タスク（add-fix）の流れを確かめる。
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
@@ -5,9 +6,13 @@ const path = require("path");
 const h = require("./helpers");
 const review = require("../scripts/lib/review");
 
+// tdd.js を動かす。
 const tdd = (root, ...args) => h.node(root, "tdd.js", args);
+// review.js を動かす。
 const rv = (root, ...args) => h.node(root, "review.js", args);
+// state.js verify を動かす。
 const verify = (root, ...args) => h.node(root, "state.js", ["verify", ...args]);
+// ファイルを書く（フォルダがなければ作る）。
 const write = (root, rel, text) => {
   const f = path.join(root, rel);
   fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -15,11 +20,13 @@ const write = (root, rel, text) => {
 };
 const TEST_BODY = "// 001-AC-01-01 001-AC-01-02 001-AC-01-03 001-SPEC-01\n";
 const REVIEW = "specs/001-login/review.md";
+// すべての変更をコミットする。
 const commitAll = (root, msg) => {
   h.git(root, "add", "-A");
   h.git(root, "-c", "user.name=t", "-c", "user.email=t@e.com", "commit", "-q", "-m", msg);
 };
 
+// タスクを1つ、red → green → refactor で終わらせる。
 function doTask(root, id, testFile, body, src) {
   assert.equal(tdd(root, "start", id).code, 0, id);
   write(root, testFile, body);
@@ -41,6 +48,7 @@ function projectInReview() {
   return root;
 }
 
+// review.md の指摘の表に1行足す。
 function setFinding(root, row) {
   const f = path.join(root, REVIEW);
   const t = fs.readFileSync(f, "utf8").replace(/(<!-- EDIT:findings -->\n[^\n]*\n[^\n]*\n)/, `$1${row}\n`);

@@ -9,12 +9,15 @@ const { listAcs, listFindings, listVisualChecks } = require("../scripts/lib/revi
 const { resolve } = require("../scripts/lib/profile");
 
 const ID = "001-login";
+// ファイルを書く（フォルダがなければ作る）。
 const write = (root, rel, text) => {
   const f = path.join(root, rel);
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, text);
 };
+// EDIT の範囲に1行だけの表を作る。
 const table = (name, header, row) => `<!-- EDIT:${name} -->\n| ${header} |\n| --- |\n| ${row} |\n<!-- /EDIT:${name} -->\n`;
+// state.json の 001-login の記録を、テストの都合で書きかえる。
 const patch = (root, fn) => {
   const s = h.state(root);
   fn(s.features[ID], s);
@@ -35,6 +38,7 @@ function legacyUi() {
   });
   return root;
 }
+// ツールと入力を pre-tool.js に通す。
 const pre = (root, tool_name, tool_input, extra = {}) => h.hook(root, "pre-tool.js", { tool_name, tool_input, ...extra });
 
 test("改名前の state.json の design は ui として読み、ゲートが効き続ける", () => {

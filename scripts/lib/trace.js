@@ -29,6 +29,7 @@ const ID_FULL = /^(\d{3})-(REQ|AC|SPEC|T|DSG|UX|VC)-(\d+(?:-\d+)?)$/;
 const TAG = /\[(確定|推定|要確認)\]/;
 const TAG_RANK = { 要確認: 0, 推定: 1, 確定: 2 };
 
+// 成果物から、EDIT の範囲（名前で指定）の中身を取り出す。ないときは空の文字列。
 function editBlock(text, name) {
   const m = text.match(new RegExp(`<!-- EDIT:${name} -->([\\s\\S]*?)<!-- /EDIT:${name} -->`));
   return m ? m[1] : "";
@@ -49,15 +50,18 @@ function parseTable(block) {
   return { headers: rows[0], rows: rows.slice(1) };
 }
 
+// phase が upTo と同じか、それより前の工程か。
 function included(phase, upTo) {
   return c.PHASES.indexOf(phase) <= c.PHASES.indexOf(upTo);
 }
 
+// ID の種類（REQ・AC・SPEC など）を返す。形が違えば null。
 function kindOf(id) {
   const m = id.match(ID_FULL);
   return m ? m[2] : null;
 }
 
+// ID の形が正しいか（AC は NN-NN、ほかは NN）。
 function idOk(id) {
   const m = id.match(ID_FULL);
   if (!m) return false;
@@ -167,6 +171,7 @@ function analyze(docs, upTo, num) {
   return { errors: [...new Set(errors)], warnings: [...new Set(warnings)], items };
 }
 
+// ID の種類ごとの、正しい形の例を返す。
 function example(kind, num) {
   return kind === "AC" ? `${num}-AC-01-01` : `${num}-${kind}-01`;
 }
@@ -215,6 +220,7 @@ function traceFeature(root, featureId, phase) {
   return r;
 }
 
+// トレースの結果から trace.md の中身（REQ → AC・SPEC → タスクの表、画面、問題、警告）を作る。
 function renderTraceMd(featureId, phase, result) {
   const list = (ids) => ids.join("<br>") || "—";
   const all = (kind) => [...result.items.values()].filter((it) => it.kind === kind);
@@ -247,6 +253,7 @@ function renderTraceMd(featureId, phase, result) {
   return lines.join("\n") + "\n";
 }
 
+// trace.md を書き、その場所を返す。
 function writeTraceMd(root, featureId, phase, result) {
   const dest = path.join(root, "specs", featureId, "trace.md");
   fs.mkdirSync(path.dirname(dest), { recursive: true });

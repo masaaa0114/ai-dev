@@ -10,6 +10,7 @@ const TPL = ".ai-dev/templates";
 
 const root = h.makeProject();
 assert.equal(h.node(root, "state.js", ["new", "login"]).code, 0);
+// コマンドを PreToolUse のフックに渡し、止められたかを返す。
 const run = (command, tool = "Bash") => h.hook(root, "pre-tool.js", { tool_name: tool, tool_input: { command } });
 
 test("害のないリダイレクト: 判定ファイルとテンプレートを読むだけなら止めない", () => {

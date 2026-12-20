@@ -13,13 +13,16 @@ const c = require("../scripts/lib/common");
 const tdd = require("../scripts/lib/tdd");
 const review = require("../scripts/lib/review");
 
+// 準備済みのプロジェクトに、機能 001-login を作る。
 function newFeature() {
   const root = h.makeProject();
   assert.equal(h.node(root, "state.js", ["new", "login"]).code, 0);
   return root;
 }
 
+// ツールと入力を pre-tool.js に通す。
 const pre = (root, tool, toolInput, extra = {}) => h.hook(root, "pre-tool.js", { tool_name: tool, tool_input: toolInput, ...extra });
+// コマンドが止められたかを返す。
 const bash = (root, command, tool = "Bash") => pre(root, tool, { command }).denied;
 
 // 環境変数を一時的に変えて動かす。
@@ -122,6 +125,7 @@ test("config.json: 準備のあとは、編集ツールでもシェルでも変�
 // ---------------------------------------------------------------------------
 // 3 シンボリックリンク・git の書き方・DB・MCP・REPL・hooks.json
 
+// シンボリックリンクを作る。作れない環境なら false。
 function tryLink(target, link, type) {
   try {
     fs.symlinkSync(target, link, type);

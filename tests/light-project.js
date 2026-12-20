@@ -10,12 +10,14 @@ const ID = "001-login";
 const TEMPLATES = path.join(__dirname, "..", "templates");
 const DONE = { step: "done", history: ["start", "red", "green", "refactor"].map((event) => ({ event, at: "2026-12-20T00:00:00.000Z" })) };
 
+// プロジェクトの中にファイルを書く。フォルダがなければ作る。
 function write(root, rel, text) {
   const file = path.join(root, rel);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);
 }
 
+// すべての変更をコミットする。
 function commitAll(root, msg) {
   h.git(root, "add", "-A");
   const r = h.git(root, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", msg);
@@ -39,6 +41,7 @@ function lightProject() {
   return root;
 }
 
+// state.json の 001-login を書きかえる。
 function edit(root, change) {
   const file = path.join(root, ".ai-dev", "state.json");
   const state = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -46,6 +49,7 @@ function edit(root, change) {
   fs.writeFileSync(file, JSON.stringify(state, null, 2));
 }
 
+// state.json の 001-login の記録を返す。
 const feature = (root) => h.state(root).features[ID];
 
 // 今のひな形から成果物を作る。blocks は { EDIT の名前: 中身 }。

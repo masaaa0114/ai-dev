@@ -6,9 +6,12 @@ const os = require("os");
 const path = require("path");
 const h = require("./helpers");
 
+// state.json の 001-login の記録を返す。
 const feature = (root) => h.state(root).features["001-login"];
+// パスの区切りを / にそろえる。
 const slash = (p) => p.replace(/\\/g, "/");
 
+// 準備済みのプロジェクトに、機能 001-login を作る。
 function newFeature() {
   const root = h.makeProject();
   assert.equal(h.node(root, "state.js", ["new", "login"]).code, 0);
@@ -85,8 +88,11 @@ function withWorktree(dir) {
   assert.equal(r.status, 0, r.stderr);
   return { main, wt };
 }
+// 本体の中（.claude/worktrees/）に worktree を作る。
 const nested = () => withWorktree((main) => path.join(main, ".claude", "worktrees", "w1"));
+// 本体の外（一時フォルダ）に worktree を作る。
 const sibling = () => withWorktree(() => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ai-dev-wt-")), "w1"));
+// cwd を指定して pre-tool.js を動かす。
 const pre = (main, cwd, tool, tool_input, extra = {}) => h.hook(main, "pre-tool.js", { cwd, tool_name: tool, tool_input, ...extra });
 
 for (const [label, make] of [["本体の中", nested], ["本体の外", sibling]]) {
@@ -140,17 +146,23 @@ test("worktree: ほかの作業場所のファイルも書けない", () => {
 // コミットの失敗
 
 const TEST_BODY = "// 001-AC-01-01 001-AC-01-02 001-AC-01-03 001-SPEC-01\n";
+// tdd.js を動かす。
 const tdd = (root, ...a) => h.node(root, "tdd.js", a);
+// タスク 001-T-01 の TDD の記録を返す。
 const entry = (root) => feature(root).tdd["001-T-01"];
+// ファイルを書く（フォルダがなければ作る）。
 const write = (root, rel, text) => {
   fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
   fs.writeFileSync(path.join(root, rel), text);
 };
+// pre-commit フックの場所を返す。
 const hookFile = (root) => path.join(root, ".git/hooks/pre-commit");
+// 失敗する pre-commit フックを置いて、コミットできない状態にする。
 const breakCommit = (root, message = "きまり違反") => {
   fs.mkdirSync(path.dirname(hookFile(root)), { recursive: true });
   fs.writeFileSync(hookFile(root), `#!/bin/sh\n${message ? `echo "${message}" >&2\n` : ""}exit 1\n`, { mode: 0o755 });
 };
+// pre-commit フックを消して、コミットできる状態に戻す。
 const fixCommit = (root) => fs.unlinkSync(hookFile(root));
 
 // コミットに失敗したら段階も記録も変わらず、直せば同じ命令で進める。

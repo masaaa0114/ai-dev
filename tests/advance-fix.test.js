@@ -6,7 +6,9 @@ const path = require("path");
 const h = require("./helpers");
 const p = require("./light-project");
 
+// state.js を動かす。
 const st = (root, ...args) => h.node(root, "state.js", args);
+// 今のコミットの SHA を返す。
 const head = (root) => h.git(root, "rev-parse", "HEAD").stdout.trim();
 
 // 断られ、理由が出て、状態が変わらないこと。
@@ -19,6 +21,7 @@ function refused(root, args, message) {
   return r;
 }
 
+// 命令が通ることを確かめ、結果を返す。message があれば、出力も確かめる。
 function passes(root, args, message) {
   const r = st(root, ...args);
   assert.equal(r.code, 0, r.err);
@@ -26,7 +29,9 @@ function passes(root, args, message) {
   return r;
 }
 
+// 今のコミットの機械チェックが済んだ（ok なら合格）という記録を作る。
 const checked = (root, ok = true) => p.edit(root, (f) => (f.review_check = { ok, head: head(root), at: "2026-12-20T00:00:00.000Z" }));
+// review.md に、指定した状態の blocker を 1 件書く。
 const finding = (root, state) =>
   p.doc(root, "review.md", {
     findings: `| ID | 重大度 | 指摘 | 場所 | 対象AC・SPEC | 原因 | 状態 |\n| --- | --- | --- | --- | --- | --- | --- |\n| 001-R-01 | blocker | 動かない | src/a.js | 001-AC-01-01 | コード | ${state} |`,

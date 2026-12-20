@@ -9,12 +9,14 @@ const PYPROJECT = '[project.optional-dependencies]\ndev = ["pytest", "pytest-cov
 const PACKAGE = JSON.stringify({ scripts: { test: "x", coverage: "x", lint: "x" } });
 const PYTHON = ["python -m pytest", "python -m pytest --cov", "python -m ruff check ."];
 
+// 準備をしていないプロジェクトを作り、指定したファイルを置く。
 function project(files = {}) {
   const root = h.makeProject({ setup: false });
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(root, name), text);
   return root;
 }
 
+// detect を動かし、案に出たコマンドと理由を返す。ファイルを作らないことも確かめる。
 function detect(files) {
   const root = project(files);
   const r = h.node(root, "setup.js", ["detect"]);
@@ -24,6 +26,7 @@ function detect(files) {
   return { commands: [config.test_command, config.coverage_command, config.lint_command], reasons };
 }
 
+// apply が断られ、途中のファイルが残らないことを確かめる。
 function rejected(files, args, message) {
   const root = project(files);
   const r = h.node(root, "setup.js", ["apply", ...args]);

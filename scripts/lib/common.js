@@ -38,6 +38,7 @@ function uiPending(f) {
 // 改名前の名前。新しい名前のファイルがなく、古い名前のファイルがあれば、古いほうを読む（改名はしない）。
 const LEGACY_NAMES = { "ui.md": "design.md", ui: "design", "plan-verdict.md": "design-check.md", "review-verdict.md": "ai-review.md" };
 
+// 機能のフォルダで使うファイル名を返す。新しい名前のファイルがなく、改名前の名前のファイルがあれば、古いほうの名前。
 function featureFile(root, featureId, name) {
   const dir = path.join(root, "specs", featureId);
   const old = LEGACY_NAMES[name];
@@ -78,6 +79,7 @@ function realPath(p) {
   }
 }
 
+// start から親のフォルダへたどり、.ai-dev/ のある場所を返す。見つからなければ null。
 function walkUp(start) {
   let dir = path.resolve(fromMsys(start));
   for (;;) {
@@ -125,6 +127,7 @@ function mainRoot(root) {
   return norm(realPath(root)).startsWith(norm(main) + "/") ? main : null;
 }
 
+// プロジェクトで使う場所（.ai-dev・state.json・config.json・templates・specs・PATH.md）をまとめて返す。
 function paths(root) {
   const aiDev = path.join(root, ".ai-dev");
   const home = stateRoot(root);
@@ -139,15 +142,18 @@ function paths(root) {
   };
 }
 
+// JSON ファイルを読む。ないときは fallback を返す。
 function readJson(file, fallback) {
   if (!fs.existsSync(file)) return fallback;
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
+// 空の state.json の中身を返す。
 function emptyState() {
   return { version: 1, current: null, features: {} };
 }
 
+// state.json を読む（ないときは空。古い形なら新しい形に直す）。
 function loadState(root) {
   return migrateState(readJson(paths(root).state, emptyState()));
 }
@@ -161,10 +167,12 @@ function saveState(root, state) {
   writeAtomic(p.pathMd, renderPathMd(state));
 }
 
+// 指定したミリ秒だけ待つ（同期で）。
 function sleepMs(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+// 一時ファイルに書いてから置きかえることで、途中で壊れたファイルを残さずに書く。
 function writeAtomic(file, text) {
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`);
   fs.writeFileSync(tmp, text);
@@ -187,15 +195,18 @@ function writeAtomic(file, text) {
   }
 }
 
+// config.json を読む。ないときは null。
 function loadConfig(root) {
   return readJson(paths(root).config, null);
 }
 
+// 次の工程を返す。最後なら null。
 function nextPhase(phase) {
   const i = PHASES.indexOf(phase);
   return i >= 0 && i < PHASES.length - 1 ? PHASES[i + 1] : null;
 }
 
+// 前の工程を返す。最初なら null。
 function prevPhase(phase) {
   const i = PHASES.indexOf(phase);
   return i > 0 ? PHASES[i - 1] : null;
@@ -207,6 +218,7 @@ function norm(p) {
   return process.platform === "win32" ? s.toLowerCase() : s;
 }
 
+// プロジェクトの場所からの相対パスを / 区切りで返す。
 function relFromRoot(root, file) {
   return path.relative(root, path.resolve(root, fromMsys(file))).replace(/\\/g, "/");
 }
@@ -221,10 +233,12 @@ function phaseFileInfo(root, file) {
   return { featureId: m[1], phase };
 }
 
+// 機能 ID の先頭3桁（番号）を返す。
 function featureNumber(featureId) {
   return featureId.slice(0, 3);
 }
 
+// state.json から PATH.md（機能ごとの進み具合の表と中断メモ）の中身を作る。
 function renderPathMd(state) {
   const lines = [
     "<!-- ai-dev が .ai-dev/state.json から自動で作るファイルです。編集しないでください。 -->",
@@ -254,6 +268,7 @@ function renderPathMd(state) {
   return lines.join("\n") + "\n";
 }
 
+// 状態（not_started など）を日本語の表示にする。
 function statusLabel(s) {
   return { not_started: "未着手", in_progress: "作業中", paused: "一時中断" }[s] || s;
 }

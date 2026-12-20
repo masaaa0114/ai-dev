@@ -7,6 +7,7 @@ const path = require("path");
 const common = require("./lib/common");
 const { resolve, DEFAULT_PHASE_PROFILES } = require("./lib/profile");
 
+// 命令（show・list）を読み、工程の型とモデルを表示する。
 function main() {
   const [cmd, phase] = process.argv.slice(2);
   try {

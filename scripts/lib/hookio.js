@@ -2,6 +2,7 @@
 const fs = require("fs");
 const path = require("path");
 
+// 標準入力から、フックの入力の JSON を読む。読めなければ空のオブジェクト。
 function readInput() {
   return new Promise((resolve) => {
     let raw = "";
@@ -16,11 +17,13 @@ function readInput() {
   });
 }
 
+// 結果の JSON を標準出力に書いて終わる。
 function emit(obj) {
   process.stdout.write(JSON.stringify(obj));
   process.exit(0);
 }
 
+// PreToolUse で、理由をつけてツールの使用を止める。
 function deny(reason) {
   emit({
     hookSpecificOutput: {
@@ -31,6 +34,7 @@ function deny(reason) {
   });
 }
 
+// Claude に伝える文章（additionalContext）を出力して終わる。
 function addContext(eventName, text) {
   emit({ hookSpecificOutput: { hookEventName: eventName, additionalContext: text } });
 }

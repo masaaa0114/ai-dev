@@ -27,11 +27,13 @@ const HUMAN_NOTES = [
   ".ai-dev/config.json（test_command など）は、準備のあとは人だけが直せます（AI は変えられません）。",
 ];
 
+// コマンドを実行し、成功したか・出力・コマンドが見つからなかったかを返す。
 function run(cmd, args, cwd) {
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8", shell: false });
   return { ok: r.status === 0, out: ((r.stdout || "") + (r.stderr || "")).trim(), missing: !!r.error };
 }
 
+// git・node・gh の前提を確かめ、package.json や pyproject.toml から config.json の案（テスト・lint・カバレッジのコマンドなど）と、その理由を作る。
 function detect(root) {
   const checks = {
     git_repo: run("git", ["rev-parse", "--is-inside-work-tree"], root).ok,
@@ -103,6 +105,7 @@ function detect(root) {
   return { checks, config, reasons };
 }
 
+// --set key=value の並びを { key: value } にする。値が JSON として読めれば、JSON の値にする。
 function parseSets(args) {
   const out = {};
   for (let i = 0; i < args.length; i++) {
@@ -123,6 +126,7 @@ function parseSets(args) {
   return out;
 }
 
+// ファイルにまだない行だけを、最後に追記する（.gitignore 用）。追記した行を返す。
 function appendLines(file, lines) {
   const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   const have = new Set(text.split(/\r?\n/).map((l) => l.trim()));
@@ -133,6 +137,7 @@ function appendLines(file, lines) {
   return add;
 }
 
+// .claude/settings.json の permissions.deny に、ai-dev の禁止ルールのうちまだないものを足す。足したルールを返す。
 function mergeDeny(file) {
   const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
   settings.permissions = settings.permissions || {};
@@ -144,6 +149,7 @@ function mergeDeny(file) {
   return add;
 }
 
+// ファイルがないときだけ作る。作ったら true。
 function writeIfMissing(file, text) {
   if (fs.existsSync(file)) return false;
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -151,6 +157,7 @@ function writeIfMissing(file, text) {
   return true;
 }
 
+// 準備をする: config.json・テンプレート・.gitignore・.gitattributes・settings.json の deny・constitution.md・非機能要件・決定事項・state.json を作り、やったことの一覧を返す。
 function apply(root, sets) {
   const aiDev = path.join(root, ".ai-dev");
   const configFile = path.join(aiDev, "config.json");
@@ -208,6 +215,7 @@ function syncTemplates(root, overwrite) {
 
 const SYNC_NOTE = "注意: 進行中の機能の成果物は、作ったときのテンプレートで LOCK の範囲を検査されます。上書きすると、その機能の成果物が LOCK の検査に通らなくなることがあります。進行中の機能がないときに --overwrite を使ってください。";
 
+// 命令（detect・apply・sync-templates）を読み、それぞれの処理を呼ぶ。
 function main() {
   const [cmd, ...args] = process.argv.slice(2);
   const root = path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd());
