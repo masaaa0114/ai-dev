@@ -83,6 +83,8 @@ npm test
 
 一時フォルダに git のリポジトリを作って動かすので、2 分ほどかかります。1 ファイルだけなら `node --test tests/fences.test.js` のように指定します。
 
+GitHub では、PR と `main` への push のたびに、同じテストが Windows と Linux で動きます（`.github/workflows/test.yml`）。
+
 ## 文書
 
 | 文書 | 内容 |
