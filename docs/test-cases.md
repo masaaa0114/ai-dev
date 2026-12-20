@@ -7,6 +7,8 @@
 **この一覧は、下の 3 件を直す前に測ったもの。** C1 の数と「対象分岐」の行番号は、直したあとのコードとは少しずれる。直したもの: PRE-21・FEN-25（worktree）、TDD-08（コミットの失敗）、「承認しない」の読み取り。テストは `tests/approval-worktree-commit.test.js`。
 そのあと、PRE-17・PRE-19（害のないリダイレクト）も直した（2026-12-20）。テストは `tests/harmless-redirect.test.js`。
 
+**（済）** の付いたケースは、自動テストがある（SES は `tests/session-start.test.js`、SET は `tests/setup-detect.test.js`、STA は `tests/advance-fix.test.js`）。1 章の数は、これらを足す前のもの。
+
 ## 1. 今の状態
 
 既存のテストは 183 件すべて合格。C1（分岐）は **76.4%（1680 / 2199）**で、未到達の分岐は 519。
@@ -114,10 +116,10 @@
 
 | ID | 条件・操作 | 期待結果 | 対象分岐 |
 | --- | --- | --- | --- |
-| SES-01 | `.ai-dev/` のないプロジェクト | 何も出さず終了コード 0 | 9真 |
-| SES-02 | 準備済みで、機能がない | scripts の場所だけを知らせる | 9偽 14項 15偽 |
-| SES-03 | 作業中の機能がある | 機能 ID・工程・状態・`/ai-dev:dev` を知らせる | 14項 15真 |
-| SES-04 | state.json が壊れている | 終了コード 0。`hook-errors.log` に記録が残る | 19例外 |
+| SES-01（済） | `.ai-dev/` のないプロジェクト | 何も出さず終了コード 0 | 9真 |
+| SES-02（済） | 準備済みで、機能がない | scripts の場所だけを知らせる | 9偽 14項 15偽 |
+| SES-03（済） | 作業中の機能がある | 機能 ID・工程・状態・`/ai-dev:dev` を知らせる | 14項 15真 |
+| SES-04（済） | state.json が壊れている | 終了コード 0。`hook-errors.log` に記録が残る | 19例外 |
 
 ### 3.4 lib/fences.js
 
@@ -290,22 +292,22 @@
 | STA-22 | 受け入れ以外の工程で `verify 001-AC-01-01 pass` | 終了コード 1。今の工程を出す | 254真 |
 | STA-23 | 受け入れで `verify`／`verify <ID>`／`verify <ID> fail --foo x`／`verify <ID> fail --reason`／`verify <ID> fail --note 違う` | 前の 4 つは終了コード 1。最後（改名前の名前）は不合格として記録 | 257真 261真 261項 262項 |
 | STA-24 | 人が確かめる項目が 2 件あり、1 件だけ `verify … pass` | 「結果がまだの項目: 1件」と残りの ID | 268真 |
-| STA-25 | 状態を直接作る: tasks・作業中で、UI設計が作業中。`advance` | 終了コード 1。「UI設計が未承認です」 | 284真 |
-| STA-26 | requirements.md を消して `advance` | 終了コード 1。「成果物 … がありません」 | 289真 |
-| STA-27 | `.ai-dev/templates/requirements.md` を消して `advance` | LOCK の確認を飛ばして進む | 290偽 |
-| STA-28 | requirements.md の見出しを壊して `advance` | 終了コード 1。LOCK の理由 | 292真 |
-| STA-29 | AC のない REQ がある requirements.md で `advance` | 終了コード 1。「漏れ」を出し、工程は変わらない | 296真 |
-| STA-30 | 実装の `advance`: (a) すべて完了 (b) 状態を直接作り、`tdd` がない | (a) review へ進む (b) 終了コード 1。「記録なし」 | 299偽 299項 |
-| STA-31 | レビューの `advance`: 別の AI の判定がない | 終了コード 1。判定がない理由 | 305真 307真 |
-| STA-32 | レビューの `advance`: 判定は合格で、`main` からの差分は src/a.js だけ（低リスク）。準備のファイルは先に `main` に入れておく | 承認なしで acceptance へ進む。`approved` に review が入る | 307偽 |
-| STA-33 | STA-32 で差分に `src/auth.js` もある | 終了コード 1。「高リスクなので、人の承認が必要です」。工程は変わらない | 307偽 |
-| STA-34 | `risk high --reason 影響が大きい` → 引数なしの `risk` | 1 回目も 2 回目も「高」と、その理由が出る | 326真 326偽 328偽 331偽 333真 445真 |
-| STA-35 | `risk high`／`risk high --reason`（値なし）／`risk low` | すべて終了コード 1。`risk_forced` は変わらない | 328真 328項 331真 |
-| STA-36 | `risk`: plan の工程／低リスクの差分だけのレビューの工程 | 前者は plan.md から、後者は差分から判定。低のときは理由の行がない | 332真 332偽 333偽 |
-| STA-37 | レビュー以外の工程、または中断中に `fix` | 終了コード 1。「レビューの工程でだけ使えます」 | 340真 340項 |
-| STA-38 | レビューで問題がない（blocker なし・判定は合格・機械チェックも合格）ときに `fix` | 終了コード 1。「直す問題がありません」 | 340偽 344真 344項 |
-| STA-39 | `fix`: (a) 未解決の blocker だけ (b) 判定が不合格だけ (c) 機械チェックが不合格だけ | 3 つとも implement に戻り「1/3回目」。`review_check` が消え、`approved` から implement が外れる | 341項 343項 344偽 344項 345偽 345項 346項 446真 |
-| STA-40 | `fix_rounds` が 3 のときに `fix` | 終了コード 1。「3回直しても合格しません」。工程は変わらない | 345真 |
+| STA-25（済） | 状態を直接作る: tasks・作業中で、UI設計が作業中。`advance` | 終了コード 1。「UI設計が未承認です」 | 284真 |
+| STA-26（済） | requirements.md を消して `advance` | 終了コード 1。「成果物 … がありません」 | 289真 |
+| STA-27（済） | `.ai-dev/templates/requirements.md` を消して `advance` | LOCK の確認を飛ばして進む | 290偽 |
+| STA-28（済） | requirements.md の見出しを壊して `advance` | 終了コード 1。LOCK の理由 | 292真 |
+| STA-29（済） | AC のない REQ がある requirements.md で `advance` | 終了コード 1。「漏れ」を出し、工程は変わらない | 296真 |
+| STA-30（済） | 実装の `advance`: (a) すべて完了 (b) 状態を直接作り、`tdd` がない | (a) review へ進む (b) 終了コード 1。「記録なし」 | 299偽 299項 |
+| STA-31（済） | レビューの `advance`: 別の AI の判定がない | 終了コード 1。判定がない理由 | 305真 307真 |
+| STA-32（済） | レビューの `advance`: 判定は合格で、`main` からの差分は src/a.js だけ（低リスク）。準備のファイルは先に `main` に入れておく | 承認なしで acceptance へ進む。`approved` に review が入る | 307偽 |
+| STA-33（済） | STA-32 で差分に `src/auth.js` もある | 終了コード 1。「高リスクなので、人の承認が必要です」。工程は変わらない | 307偽 |
+| STA-34（済） | `risk high --reason 影響が大きい` → 引数なしの `risk` | 1 回目も 2 回目も「高」と、その理由が出る | 326真 326偽 328偽 331偽 333真 445真 |
+| STA-35（済） | `risk high`／`risk high --reason`（値なし）／`risk low` | すべて終了コード 1。`risk_forced` は変わらない | 328真 328項 331真 |
+| STA-36（済） | `risk`: plan の工程／低リスクの差分だけのレビューの工程 | 前者は plan.md から、後者は差分から判定。低のときは理由の行がない | 332真 332偽 333偽 |
+| STA-37（済） | レビュー以外の工程、または中断中に `fix` | 終了コード 1。「レビューの工程でだけ使えます」 | 340真 340項 |
+| STA-38（済） | レビューで問題がない（blocker なし・判定は合格・機械チェックも合格）ときに `fix` | 終了コード 1。「直す問題がありません」 | 340偽 344真 344項 |
+| STA-39（済） | `fix`: (a) 未解決の blocker だけ (b) 判定が不合格だけ (c) 機械チェックが不合格だけ | 3 つとも implement に戻り「1/3回目」。`review_check` が消え、`approved` から implement が外れる | 341項 343項 344偽 344項 345偽 345項 346項 446真 |
+| STA-40（済） | `fix_rounds` が 3 のときに `fix` | 終了コード 1。「3回直しても合格しません」。工程は変わらない | 345真 |
 | STA-41 | 受け入れの前に `pr` | 終了コード 1。pr.md は作られない | 359真 |
 | STA-42 | 完了した機能で `pr`: UI設計あり・低リスクの差分 | 画面の部品の ID、変えたファイル、「リスク: 低」が入る。「見てほしいところ」は進行役が書く欄になる | 368偽 373真 375真 377偽 379偽 |
 | STA-43 | 機能がない状態で `show` | 「まだ機能はありません」 | 392真 |
@@ -356,16 +358,16 @@
 | --- | --- | --- | --- |
 | SET-01 | `gh` が起動できない（`error` あり、出力は null） | 「gh がインストールされていません」 | 32項 41真 |
 | SET-02 | `gh auth status` が終了コード 1 | 「未ログイン（…）」 | 41偽 |
-| SET-03 | `detect`（CLI）を空のプロジェクトで動かす | JSON を出し、ファイルは作らない。コマンドは空で、理由は「見つからなかった」 | 215真 |
-| SET-04 | pyproject.toml に `pytest`・`pytest-cov`・`ruff` | 3 つのコマンドが Python のものになる | 63真 65真 69真 73真 97偽 98偽 102偽 |
-| SET-05 | pyproject.toml にどれもない | 3 つとも空 | 65偽 69偽 73偽 |
-| SET-06 | package.json の scripts に `test`・`coverage`・`lint` | `npm test`・`npm run coverage`・`npm run lint` | 78真 79項 80真 80項 85真 85項 92真 92項 |
-| SET-07 | package.json に `test` と devDependencies の `c8` | `coverage_command` は `npx c8 npm test` | 84項 85偽 88真 88項 |
-| SET-08 | package.json が `{}` | 例外にならず、3 つとも空 | 79項 80偽 84項 85偽 88偽 92偽 |
-| SET-09 | SET-04 の pyproject.toml と SET-06 の package.json の両方 | Python のほうを優先する | 80偽 80項 85偽 85項 88偽 88項 92偽 92項 |
-| SET-10 | package.json が壊れている状態で `apply` | 終了コード 1。`.ai-dev/` は作られない | － |
-| SET-11 | `apply foo --set test_command="npm test" --set coverage_min=90` | `foo` は無視。前者は文字列、後者は数値で入る | 109真 |
-| SET-12 | `apply --set`／`apply --set abc` | 終了コード 1。「key=value の形」。`.ai-dev/` は作られない | 110項 112真 |
+| SET-03（済） | `detect`（CLI）を空のプロジェクトで動かす | JSON を出し、ファイルは作らない。コマンドは空で、理由は「見つからなかった」 | 215真 |
+| SET-04（済） | pyproject.toml に `pytest`・`pytest-cov`・`ruff` | 3 つのコマンドが Python のものになる | 63真 65真 69真 73真 97偽 98偽 102偽 |
+| SET-05（済） | pyproject.toml にどれもない | 3 つとも空 | 65偽 69偽 73偽 |
+| SET-06（済） | package.json の scripts に `test`・`coverage`・`lint` | `npm test`・`npm run coverage`・`npm run lint` | 78真 79項 80真 80項 85真 85項 92真 92項 |
+| SET-07（済） | package.json に `test` と devDependencies の `c8` | `coverage_command` は `npx c8 npm test` | 84項 85偽 88真 88項 |
+| SET-08（済） | package.json が `{}` | 例外にならず、3 つとも空 | 79項 80偽 84項 85偽 88偽 92偽 |
+| SET-09（済） | SET-04 の pyproject.toml と SET-06 の package.json の両方 | Python のほうを優先する | 80偽 80項 85偽 85項 88偽 88項 92偽 92項 |
+| SET-10（済） | package.json が壊れている状態で `apply` | 終了コード 1。`.ai-dev/` は作られない | － |
+| SET-11（済） | `apply foo --set test_command="npm test" --set coverage_min=90` | `foo` は無視。前者は文字列、後者は数値で入る | 109真 |
+| SET-12（済） | `apply --set`／`apply --set abc` | 終了コード 1。「key=value の形」。`.ai-dev/` は作られない | 110項 112真 |
 | SET-13 | 最後に改行のない `.gitignore` があるプロジェクトで `apply` | 元の行を残し、つながらずに 4 行を足す | 127真 131真 131項 132真 |
 | SET-14 | 準備したあとに config.json だけを消して `apply` | 今あるテンプレート・`.gitignore`・`.gitattributes`・deny・文書を変えず、作ったという報告にも出さない | 130真 148真 168偽 171偽 172偽 174偽 175偽 177偽 178偽 |
 | SET-15 | `CLAUDE_PROJECT_DIR` なしで `detect` | 今のフォルダを見る | 213項 |
