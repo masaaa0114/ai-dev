@@ -40,6 +40,7 @@
 | --- | --- |
 | `show` | 状態と、成果物のチェック結果を表示 |
 | `request-check` | 要望書に、空の欄（やりたいこと・背景）や、あいまいな言葉・未決の言葉が残っていないかを確かめる。残っていると要望の承認を求められない |
+| `questions [request\|ui\|plan]` | 質問集（`question_context` が指すファイル）の場所と、そのうち、まだ人に聞いていない質問を表示。残っていると、要望・UI設計の承認を求められず、実装計画を先へ進められない。人がスキップすれば残りに数えない |
 | `new <slug> [--fix-of <機能ID>]` | 機能を作る（番号・機能ブランチ・要望書）。番号は 999 までで、その次は作らずに断る。`--fix-of` は受け入れ済みの機能の不具合を直す機能 |
 | `start` | 今の工程を始める（テンプレートのコピー、TDD の記録・acceptance.md の作成） |
 | `advance` | 人の承認がいらない工程（requirements・低リスクの plan・tasks・implement・低リスクの review）を、機械の確認が通れば次へ進める |
@@ -56,7 +57,7 @@
 
 | # | 工程 | 成果物 | 担当 | 型（既定モデル） | 次へ進む方法 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | request | request.md | 人（AI は写すだけ） | － | 人の承認（必ず） |
+| 1 | request | request.md | 人（AI は質問集で聞き、答えを写す） | － | 人の承認（必ず） |
 | 2 | requirements | requirements.md（REQ・AC） | requirements | 安定型（sonnet） | `advance`（凍結しない。spec の承認まで直せる） |
 | ★ | ui（任意・画面あり） | ui.md + ui/mock.html | ui-designer | 探索型（opus） | UI設計の承認（人） |
 | 3 | spec | spec.md（SPEC） | spec | 安定型 | 人の承認（必ず。requirements もまとめて凍結） |
@@ -241,14 +242,15 @@ flowchart TD
 - `red --waive`: 新しい振る舞いがなく最初から通るタスクだけ、理由付きで red を免除。
 - `add-fix`: レビュー指摘ごとに修正タスク `NNN-F-xx` を追加。`--prevent`（同じ失敗を防ぐ仕組み）は必須。`--fix-of` で作った機能では、修正元の機能の AC も指定できる。
 - `reset-base`: `back` の直後だけ、製品コードの基準を今の状態に取り直す。
-- `sync-templates`: プラグインの新しいテンプレートを準備済みプロジェクトに配る。
+- `sync-templates`: プラグインの新しいテンプレートを準備済みプロジェクトに配る。質問集がなければ置く（あれば上書きしない）。
 
 ## 10. config.json の主な設定
-`test_command` / `lint_command` / `coverage_command` / `coverage_min`（80）/ `risk.high_paths`（このアプリで高リスクとする場所）/ `branch_rules`（`feature/{NNN}-{slug}`、`task/{NNN}-T-{xx}`）/ `profiles` / `phase_profiles`。`setup.js detect` が package.json や pyproject.toml から案を自動検出する。
+`test_command` / `lint_command` / `coverage_command` / `coverage_min`（80）/ `question_context`（AI が質問するときに見る、人が編集できるファイルの場所。既定は `docs/question-context.md`）/ `risk.high_paths`（このアプリで高リスクとする場所）/ `branch_rules`（`feature/{NNN}-{slug}`、`task/{NNN}-T-{xx}`）/ `profiles` / `phase_profiles`。`setup.js detect` が package.json や pyproject.toml から案を自動検出する。
 
 ## 11. プロジェクト側に生成されるファイル
 ```
 .ai-dev/{config.json, state.json, templates/}   state.json は gitignore
+docs/question-context.md   AI が人に聞くことの一覧（自由に編集できる）
 specs/constitution.md
 specs/<NNN-slug>/{request, requirements, spec, plan, tasks, review}.md
 specs/<NNN-slug>/{plan-verdict, review-verdict}.md   確認役の AI の判定

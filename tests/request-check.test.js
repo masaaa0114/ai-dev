@@ -85,6 +85,7 @@ function newFeature() {
 // 要望書を書きかえる。
 function writeRequest(root, text) {
   fs.writeFileSync(path.join(root, "specs/001-memo/request.md"), text);
+  h.skipQuestions(path.join(root, "specs/001-memo/request.md"));
 }
 
 // 要望書の承認の質問を出そうとした、という入力で pre-tool.js を動かす。

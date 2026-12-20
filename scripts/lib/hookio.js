@@ -34,6 +34,17 @@ function deny(reason) {
   });
 }
 
+// PreToolUse で、理由を見せて、人に許可を求める。
+function askHuman(reason) {
+  emit({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "ask",
+      permissionDecisionReason: `[ai-dev] ${reason}`,
+    },
+  });
+}
+
 // Claude に伝える文章（additionalContext）を出力して終わる。
 function addContext(eventName, text) {
   emit({ hookSpecificOutput: { hookEventName: eventName, additionalContext: text } });
@@ -50,4 +61,4 @@ function logError(root, err) {
   }
 }
 
-module.exports = { readInput, emit, deny, addContext, logError };
+module.exports = { readInput, emit, deny, askHuman, addContext, logError };
