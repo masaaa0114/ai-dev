@@ -246,8 +246,11 @@ function renderPathMd(state) {
     "",
   ];
   const ids = Object.keys(state.features).sort();
+  // 承認済みの機能台帳のうち、まだ作り始めていない機能（作る順）。
+  const planned = ((state.feature_list && state.feature_list.items) || []).filter((it) => !ids.some((id) => id.slice(4) === it.slug));
+  const plannedLines = planned.length ? ["", "## これから作る機能（機能台帳の順）", ...planned.map((it) => `- ${it.slug}: ${it.goal}${it.deps.length ? `（依存: ${it.deps.join("・")}）` : ""}`)] : [];
   if (ids.length === 0) {
-    lines.push("まだ機能はありません。`/ai-dev:dev` で始めます。");
+    lines.push("まだ機能はありません。`/ai-dev:dev` で始めます。", ...plannedLines);
     return lines.join("\n") + "\n";
   }
   lines.push("| 機能 | 今の工程 | 状態 | 承認済み |", "| --- | --- | --- | --- |");
@@ -265,6 +268,7 @@ function renderPathMd(state) {
     lines.push("", `## 中断メモ（${state.current}）`, `- やったこと: ${n.done || "-"}`, `- 次にやること: ${n.next || "-"}`);
     if (n.open_questions && n.open_questions.length) lines.push(`- 未解決の質問: ${n.open_questions.join(" / ")}`);
   }
+  lines.push(...plannedLines);
   return lines.join("\n") + "\n";
 }
 

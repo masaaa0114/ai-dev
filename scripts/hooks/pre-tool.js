@@ -14,6 +14,7 @@ const { checkRequestDoc } = require("../lib/request-check");
 const { questionErrors, projectPath } = require("../lib/questions");
 const { readInput, deny, askHuman, logError } = require("../lib/hookio");
 const fences = require("../lib/fences");
+const features = require("../lib/features");
 
 const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
 const REWIND_MARK = /\[rewind:(\d{3})\]/;
@@ -86,6 +87,10 @@ function checkApprovalQuestion(root, input, ti) {
   }
   for (const q of marked) {
     const [, num, phase] = q.question.match(APPROVE_MARK);
+    if (features.isMark(num, phase)) {
+      checkFeatureListApproval(root);
+      continue;
+    }
     const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
     const f = id && state.features[id];
     if (!f) deny(`機能 ${num} は state.json にありません。`);
@@ -141,6 +146,14 @@ function checkApprovalQuestion(root, input, ti) {
   }
 }
 
+// 機能台帳の承認の質問: 台帳があり、一覧に問題がないときだけ出せる。
+function checkFeatureListApproval(root) {
+  const text = features.read(root);
+  if (!text) deny(`機能台帳（${features.REL}）がありません。state.js features start で作ってください。`);
+  const { errors } = features.check(root, text);
+  if (errors.length) deny(`機能台帳に、直すところが ${errors.length}件あります（state.js features で確かめられます）。\n- ${errors.join("\n- ")}`);
+}
+
 // UI設計の承認の質問: UI設計の流れが作業中で、成果物とトレースに問題がないときだけ出せる。
 function checkUiApproval(root, id, f) {
   if (!f.ui || f.ui.status !== "in_progress") {
@@ -160,7 +173,7 @@ function checkUiApproval(root, id, f) {
 }
 
 // サブエージェントが使ってよい state.js の命令は、見るだけのもの（show・trace）。
-const STATE_WRITE = /state\.js["']?\s+(new|start|note|switch|rewind|amend|ui|verify|advance|risk|fix|pr)\b/;
+const STATE_WRITE = /state\.js["']?\s+(features\s+start|new|start|note|switch|rewind|amend|ui|verify|advance|risk|fix|pr)\b/;
 
 // Bash・PowerShell のコマンド: state.json・判定ファイル・テンプレートを直接書きかえる操作と、サブエージェントの状態を変える命令を止める。
 function checkCommand(cmd, input) {

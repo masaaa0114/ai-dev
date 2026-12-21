@@ -41,6 +41,7 @@
 | `show` | 状態と、成果物のチェック結果を表示 |
 | `request-check` | 要望書に、空の欄（やりたいこと・背景）や、あいまいな言葉・未決の言葉が残っていないかを確かめる。残っていると要望の承認を求められない |
 | `questions [request\|ui\|plan]` | 質問集（`question_context` が指すファイル）の場所と、そのうち、まだ人に聞いていない質問を表示。残っていると、要望・UI設計の承認を求められず、実装計画を先へ進められない。人がスキップすれば残りに数えない |
+| `features [start]` | 機能台帳（`docs/features.md`）の問題・承認・進み具合と、次に作る機能を表示。`start` でひな形を置く |
 | `new <slug> [--fix-of <機能ID>]` | 機能を作る（番号・機能ブランチ・要望書）。番号は 999 までで、その次は作らずに断る。`--fix-of` は受け入れ済みの機能の不具合を直す機能 |
 | `start` | 今の工程を始める（テンプレートのコピー、TDD の記録・acceptance.md の作成） |
 | `advance` | 人の承認がいらない工程（requirements・低リスクの plan・tasks・implement・低リスクの review）を、機械の確認が通れば次へ進める |
@@ -52,6 +53,14 @@
 | `rewind <工程\|ui> --reason X` | 人が「差し戻し」を選んだ直後に、戻り先を指定して戻す |
 | `amend <ID> --note X --reason Y` | 承認済みの上流への後からの差分を `amendments.md` に記録 |
 | `note` / `switch` / `trace` | 中断メモ／作業する機能の切り替え／トレースの確認と `trace.md` の作成 |
+
+### 機能台帳（複数の機能を作るとき。`lib/features.js`）
+要望書の前に、全機能の一覧（名前・できるようになること・依存）と作る順番を `docs/features.md` に書き、人が1回承認する（`[approve:000:features]`）。そのあと、1機能ずつ工程を進める。機能が1つだけなら使わなくてよい。
+
+- 一覧の問題（空・名前の重なり・依存が一覧にない・依存が上の行にない）があると、承認の質問も記録も止まる。
+- 台帳があるとき、`new` は「承認済みで、そのあと変わっていない」「台帳にある」「依存する機能が受け入れまで終わっている」ときだけ通る。`--fix-of` の機能は確かめない。
+- 承認は、一覧などの中身のハッシュと一緒に `state.json` の `feature_list` に残す。中身を変えたら承認し直す（決定ログの追記は除く）。
+- ひな形の印（`EDIT:features`）がない `docs/features.md` は、台帳とみなさない。
 
 ## 3. 工程と成果物
 
@@ -250,6 +259,7 @@ flowchart TD
 ## 11. プロジェクト側に生成されるファイル
 ```
 .ai-dev/{config.json, state.json, templates/}   state.json は gitignore
+docs/features.md   機能台帳（複数の機能を作るときだけ。state.js features start で作る）
 docs/question-context.md   AI が人に聞くことの一覧（自由に編集できる）
 specs/constitution.md
 specs/<NNN-slug>/{request, requirements, spec, plan, tasks, review}.md
@@ -264,3 +274,4 @@ PATH.md   state.json から自動生成
 - 2026-11-12: 任意の design（今の ui）の流れ、受け入れ・レビューからの差し戻しで戻り先を人が選ぶ流れを追加。
 - 2026-11-22: 他の機能の ID はリンク切れにしない、`tdd.js red` で lint も確かめる、`back` は green・refactor から、レビュー・受け入れは問題があっても質問は出せる（「承認」だけ記録しない）、答えの表記ゆれ、`state.js verify`、`state.js new --fix-of`。
 - 2026-12-15: 承認を入口・出口・高リスクだけにした流れ（`advance`・`risk`・`fix`・`pr`、`plan-check`、判定ファイル）に合わせて全体を書き直し。高リスクの plan の承認でも判定を確かめる、plan の判定の鮮度を中身で比べる、差し戻し直後は `advance` と承認の質問を止める、再オープンした UI設計を中断後も再開できる、承認を記録できないときは履歴も状態も変えない、`add-fix` で修正元の AC を受け付ける。
+- 2026-12-21: 機能台帳を追加（複数の機能の一覧と順番を、要望書の前に人が承認する。`state.js features`、`[approve:000:features]`）。
