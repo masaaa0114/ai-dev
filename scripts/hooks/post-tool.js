@@ -5,6 +5,7 @@ const path = require("path");
 const c = require("../lib/common");
 const trace = require("../lib/trace");
 const verdict = require("../lib/verdict");
+const features = require("../lib/features");
 const { readInput, addContext, logError } = require("../lib/hookio");
 
 const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
@@ -38,6 +39,10 @@ async function main() {
       }
       const m = (q.question || "").match(APPROVE_MARK);
       if (!m) continue;
+      if (features.isMark(m[1], m[2])) {
+        notes.push(features.record(root, state, classify(answer), answer));
+        continue;
+      }
       notes.push(apply(root, state, m[1], m[2], answer));
     }
     if (notes.length === 0) return;

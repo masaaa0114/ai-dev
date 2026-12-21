@@ -2,6 +2,8 @@
 // /dev が状態を更新するための専用スクリプト。承認を書く命令はない（承認はフックだけが記録する）。
 //
 //   node state.js show                 今の状態と、成果物のチェック結果を表示する
+//   node state.js features             機能台帳（docs/features.md）の問題・承認・進み具合と、次に作る機能を表示する（問題があれば終了コード 1）
+//   node state.js features start       機能台帳のテンプレートをコピーする（複数の機能を作るとき、要望書の前に使う）
 //   node state.js new <slug> [--fix-of <機能ID>]   機能を作る（番号を振り、機能ブランチを作り、要望書のテンプレートをコピーする）。
 //                                      --fix-of: 受け入れ済みの機能の不具合を直す機能。要望書に修正元・背景・決定ログの下書きが入る
 //   node state.js start                今の工程を始める（テンプレートをコピーして「作業中」にする）
@@ -32,6 +34,7 @@ const risk = require("./lib/risk");
 const verdict = require("./lib/verdict");
 const { checkRequestDoc } = require("./lib/request-check");
 const questions = require("./lib/questions");
+const features = require("./lib/features");
 
 // エラーを表示して、終了コード 1 で終わる。
 function fail(msg) {
@@ -92,6 +95,9 @@ function cmdNew(root, slug, fixOf) {
   if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) fail("slug は英小文字・数字・ハイフンで指定してください（例: login）。");
   const state = c.loadState(root);
   if (fixOf && !state.features[fixOf]) fail(`--fix-of の機能 ${fixOf} がありません（node state.js show で ID を確かめてください）。`);
+  // 機能台帳を使っているなら、承認済みの台帳にあり、依存が終わっている機能だけを作れる。不具合を直す機能は、台帳になくてよい。
+  const why = fixOf ? null : features.newBlocker(root, state, slug);
+  if (why) fail(why);
   const used = new Set(Object.keys(state.features).map(c.featureNumber));
   const specs = c.paths(root).specs;
   if (fs.existsSync(specs)) for (const d of fs.readdirSync(specs)) if (/^\d{3}-/.test(d)) used.add(d.slice(0, 3));
@@ -115,6 +121,34 @@ function cmdNew(root, slug, fixOf) {
   const g = spawnSync("git", ["switch", "-c", branch], { cwd: root, encoding: "utf8" });
   const branchMsg = g.status === 0 ? `機能ブランチ ${branch} を作りました。` : `機能ブランチ ${branch} を作れませんでした: ${(g.stderr || "").trim()}`;
   console.log(`[ai-dev] 機能 ${id} を作りました。要望書: ${c.relFromRoot(root, dest)}\n[ai-dev] ${branchMsg}`);
+}
+
+// features: 機能台帳を作る（start）、または、台帳の問題・承認・進み具合と、次に作る機能を表示する。
+function cmdFeatures(root, sub) {
+  if (sub && sub !== "start") fail("使い方: state.js features [start]");
+  const text = features.read(root);
+  if (sub === "start") {
+    if (text) return console.log(`[ai-dev] 機能台帳 ${features.REL} はすでにあります。`);
+    const dest = path.join(root, features.REL);
+    if (fs.existsSync(dest)) fail(`${features.REL} に、ai-dev のひな形でない文書があります。上書きしません。人に、名前を変えるかを聞いてください。`);
+    const tpl = path.join(c.paths(root).templates, "features.md");
+    if (!fs.existsSync(tpl)) fail("テンプレート .ai-dev/templates/features.md がありません。setup.js sync-templates で届けてください。");
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(tpl, dest);
+    return console.log(`[ai-dev] 機能台帳 ${features.REL} を作りました。`);
+  }
+  if (!text) return console.log("[ai-dev] 機能台帳はありません（機能が1つだけなら、なくてかまいません）。");
+  const state = c.loadState(root);
+  const { items, errors } = features.check(root, text);
+  for (const it of items) {
+    const id = features.findId(state, it.slug);
+    const now = id ? `${id} ${c.PHASE_LABELS[state.features[id].phase]}・${c.statusLabel(state.features[id].status)}` : "まだ作っていない";
+    console.log(`- ${it.slug}: ${it.goal}（依存: ${it.deps.join("・") || "なし"}）… ${now}`);
+  }
+  if (errors.length) fail(`機能台帳に、直すところが ${errors.length}件あります。\n- ${errors.join("\n- ")}`);
+  if (!features.isApproved(state, text)) return console.log("[ai-dev] 機能台帳: 未承認（または承認のあとに変わった）。人の承認を求めてください。");
+  const next = features.nextItem(state, items);
+  console.log(`[ai-dev] 機能台帳: 承認済み。${next ? `次に作る機能: ${next.slug}` : "今すぐ作り始められる機能はありません。"}`);
 }
 
 // start: 今の工程を始める。成果物のテンプレートをコピーし、implement なら TDD のタスク、acceptance なら acceptance.md を用意する。
@@ -439,7 +473,7 @@ function cmdQuestions(root, kindArg) {
 function cmdShow(root) {
   const state = c.loadState(root);
   const ids = Object.keys(state.features).sort();
-  if (ids.length === 0) return console.log("[ai-dev] まだ機能はありません。");
+  if (ids.length === 0) return console.log(`[ai-dev] まだ機能はありません。${features.read(root) ? "機能台帳があります（state.js features で確かめられます）。" : ""}`);
   for (const id of ids) {
     const f = state.features[id];
     const mark = id === state.current ? "▶" : " ";
@@ -480,6 +514,7 @@ function cmdShow(root) {
 const [cmd, ...args] = process.argv.slice(2);
 const root = requireRoot();
 if (cmd === "show") cmdShow(root);
+else if (cmd === "features") cmdFeatures(root, args[0]);
 else if (cmd === "new") {
   const fi = args.indexOf("--fix-of");
   cmdNew(root, args[0], fi >= 0 ? args[fi + 1] : null);
@@ -499,4 +534,4 @@ else if (cmd === "advance") cmdAdvance(root);
 else if (cmd === "risk") cmdRisk(root, args);
 else if (cmd === "fix") cmdFix(root);
 else if (cmd === "pr") cmdPr(root);
-else fail("使い方: state.js advance | risk | fix | pr | show | request-check | questions [request|ui|plan] | new <slug> | start | ui start | verify <ID> pass|fail [--reason 理由] | note --done X --next Y [--open Q] | switch <機能ID> | trace | rewind <工程|ui> --reason X | amend <ID> --note X --reason Y");
+else fail("使い方: state.js advance | risk | fix | pr | show | request-check | questions [request|ui|plan] | features [start] | new <slug> | start | ui start | verify <ID> pass|fail [--reason 理由] | note --done X --next Y [--open Q] | switch <機能ID> | trace | rewind <工程|ui> --reason X | amend <ID> --note X --reason Y");
