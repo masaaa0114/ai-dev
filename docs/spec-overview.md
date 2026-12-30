@@ -177,6 +177,11 @@ flowchart LR
     RFV -- はい --> DN["タスク完了（各段階をコミット）"] --> ST
 ```
 
+テストの繰り返しを減らすため、次のように動かす。
+- red: `test_file_command` があれば、書いたテストのファイルだけを先に動かす。失敗すれば red とし、通った・動かせない・テストが見つからないときは全部のテストで決める。
+- green: 必ず全部のテストを動かす。red を書いたテストだけで確かめたときは、同じ命令が通ることも確かめる。
+- refactor: green から何も変わっていなければ（コミットもコマンドも同じ）、テストと lint を省き、「変更なし」と記録する。
+
 検証に通っても、コミットに失敗したら段階は進まない（失敗の回数にも数えない）。原因を直して、同じ命令をもう一度使う。
 
 同じタスクで3回続けて検証に失敗すると止まり、`[retry:NNN]` の質問で人が「続ける」を選ぶまで進めない。
@@ -254,7 +259,7 @@ flowchart TD
 - `sync-templates`: プラグインの新しいテンプレートを準備済みプロジェクトに配る。質問集がなければ置く（あれば上書きしない）。
 
 ## 10. config.json の主な設定
-`test_command` / `lint_command` / `coverage_command` / `coverage_min`（80）/ `question_context`（AI が質問するときに見る、人が編集できるファイルの場所。既定は `docs/question-context.md`）/ `risk.high_paths`（このアプリで高リスクとする場所）/ `branch_rules`（`feature/{NNN}-{slug}`、`task/{NNN}-T-{xx}`）/ `profiles` / `phase_profiles`。`setup.js detect` が package.json や pyproject.toml から案を自動検出する。
+`test_command` / `test_file_command`（red で書いたテストだけを動かす命令。例 `python -m pytest {files}`。空なら全部のテスト）/ `lint_command` / `coverage_command` / `coverage_runs_tests`（`coverage_command` が `test_command` と同じテストを全部動かし、失敗も伝えるなら `true`。レビューで二重に動かさない）/ `coverage_min`（80）/ `question_context`（AI が質問するときに見る、人が編集できるファイルの場所。既定は `docs/question-context.md`）/ `risk.high_paths`（このアプリで高リスクとする場所）/ `branch_rules`（`feature/{NNN}-{slug}`、`task/{NNN}-T-{xx}`）/ `profiles` / `phase_profiles`。`setup.js detect` が package.json や pyproject.toml から案を自動検出する。
 
 ## 11. プロジェクト側に生成されるファイル
 ```
@@ -275,3 +280,4 @@ PATH.md   state.json から自動生成
 - 2026-11-22: 他の機能の ID はリンク切れにしない、`tdd.js red` で lint も確かめる、`back` は green・refactor から、レビュー・受け入れは問題があっても質問は出せる（「承認」だけ記録しない）、答えの表記ゆれ、`state.js verify`、`state.js new --fix-of`。
 - 2026-12-15: 承認を入口・出口・高リスクだけにした流れ（`advance`・`risk`・`fix`・`pr`、`plan-check`、判定ファイル）に合わせて全体を書き直し。高リスクの plan の承認でも判定を確かめる、plan の判定の鮮度を中身で比べる、差し戻し直後は `advance` と承認の質問を止める、再オープンした UI設計を中断後も再開できる、承認を記録できないときは履歴も状態も変えない、`add-fix` で修正元の AC を受け付ける。
 - 2026-12-21: 機能台帳を追加（複数の機能の一覧と順番を、要望書の前に人が承認する。`state.js features`、`[approve:000:features]`）。
+- 2026-12-30: 同じテストの繰り返しを減らす（red は `test_file_command`、変更のない refactor は省く、レビューは `coverage_runs_tests`）。

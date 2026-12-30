@@ -141,8 +141,12 @@ function runChecks(root, featureId, f, config) {
     if (!ok) errors.push(`${id} が red → green → refactor を終えていません（今: ${tdd.STEP_LABELS[e.step]}）`);
   }
 
-  // 2. テスト全体。
+  // 2. テスト全体。coverage_runs_tests が true なら、カバレッジの計測（テスト全体を動かす）が通ったときに兼ねる。
+  // 計測が失敗したときは、テストの失敗かカバレッジの不足かを分けるため、test_command も動かす。
+  const cov = config.coverage_command ? tdd.runCommand(root, config.coverage_command) : null;
+  const shared = !!cov && config.coverage_runs_tests === true && !cov.broken && cov.code === 0;
   if (!config.test_command) errors.push("config.json の test_command が空です。");
+  else if (shared) info.push("テスト全体: 通る（カバレッジの計測と兼ねる）");
   else {
     const r = tdd.runCommand(root, config.test_command);
     if (r.broken) errors.push(`テストのコマンドを実行できませんでした: ${r.error || r.tail}`);
@@ -159,8 +163,8 @@ function runChecks(root, featureId, f, config) {
 
   // 4. カバレッジ。
   const min = Number(config.coverage_min);
-  if (config.coverage_command) {
-    const r = tdd.runCommand(root, config.coverage_command);
+  if (cov) {
+    const r = cov;
     const pct = r.broken ? null : parseCoverage(r.out || r.tail);
     if (r.broken || r.code !== 0) errors.push(`カバレッジの計測コマンドが失敗しました:\n${r.tail}`);
     else if (pct === null) warnings.push("カバレッジの数値を出力から読み取れませんでした。");

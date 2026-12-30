@@ -154,6 +154,31 @@ function runCommand(root, cmd) {
   return { code: r.status, tail, out, broken, error: r.error ? String(r.error.message) : null };
 }
 
+// red で動かせるテストのファイル（文書・データ・conftest.py などの土台は含めない）。
+// tasks.md に書かれたものか、名前でテストと分かるもの。1つでもシェルで特別な意味を持つ文字があれば、空にして全部のテストに任せる。
+const NOT_CODE = /\.(json|ya?ml|toml|csv|tsv|txt|md|html?|xml|snap|sql)$/i;
+function runnableTests(files, listed = []) {
+  const names = listed.map(normRel);
+  const out = files.map(normRel).filter((p) => !isConftest(p) && !NOT_CODE.test(p) && (names.includes(p) || TEST_PATTERNS.slice(1).some((re) => re.test(p))));
+  return out.every((p) => /^[\p{L}\p{N}_.][\p{L}\p{N}_./-]*$/u.test(p)) ? out : [];
+}
+
+// test_file_command の {files} に、テストのファイルを入れたコマンド。設定やファイルがなければ null。
+function fileCommand(config, files) {
+  const cmd = config.test_file_command;
+  if (typeof cmd !== "string" || !cmd.includes("{files}") || !files.length) return null;
+  return cmd.split("{files}").join(files.join(" "));
+}
+
+// 確かめた中身が今と同じかを比べるための印（今のコミットと、テスト・lint のコマンド）。コミットしていない変更があれば null。
+function verifiedMark(root, config) {
+  const run = (...args) => spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const head = run("rev-parse", "HEAD");
+  const status = run("status", "--porcelain", "--untracked-files=all");
+  if (head.status !== 0 || status.status !== 0 || status.stdout.trim()) return null;
+  return JSON.stringify([head.stdout.trim(), config.test_command || "", config.lint_command || ""]);
+}
+
 // TDD の決まりの例外を使った記録（back・reset-base・red の免除・back のあとの red）。レビューで人と AI が確かめる。
 const EXCEPTION_EVENTS = {
   back: "red に戻した（back）",
@@ -189,6 +214,9 @@ module.exports = {
   activeTask,
   remaining,
   snapshot,
+  runnableTests,
+  fileCommand,
+  verifiedMark,
   changed,
   runCommand,
 };

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // 実装の工程で、1タスクを red → green → refactor の順に進める専用スクリプト。
-// 各段階の「検証」は、このスクリプトが config.json の test_command を実際に動かして判定する。
+// 各段階の「検証」は、このスクリプトが config.json の test_command・test_file_command を実際に動かして判定する。
 //
 //   node tdd.js status               タスクごとの進み具合と、今着手できるタスクを表示する
 //   node tdd.js start <タスクID>     タスクを始める（red の段階に入る）
-//   node tdd.js red [--waive 理由]   red を検証する: テストが書かれ、実際に失敗していること → green へ（--waive: 既存の成果物を調べるだけで、最初から通ってよいタスク）
+//   node tdd.js red [--waive 理由]   red を検証する: テストが書かれ、実際に失敗していること → green へ（test_file_command があれば、書いたテストだけを先に動かす。--waive: 既存の成果物を調べるだけで、最初から通ってよいタスク）
 //   node tdd.js green                green を検証する: テストが通ること（テストは書き換えていないこと）→ refactor へ
-//   node tdd.js refactor             refactor を検証する: テスト（と lint）が通ること → タスク完了
+//   node tdd.js refactor             refactor を検証する: テスト（と lint）が通ること → タスク完了（green から変更がなければ省く）
 //   node tdd.js reset-base --reason 理由   back の直後だけ、製品コードの基準を今の状態に取り直す
 //   node tdd.js back --reason 理由   green・refactor から red に戻る（テストの書き方が悪かったとき）
 //   node tdd.js add-fix --title X --ac <AC ID> --prevent Y [--spec <SPEC ID>] [--finding <指摘ID>] [--test <テストのファイル>]
@@ -106,6 +106,30 @@ function runTests(ctx, label) {
   return r;
 }
 
+// red のテスト: 書いたテストのファイルだけを先に動かし、失敗すれば red とする（test_file_command があるとき）。
+// 通った・動かせない・テストが1件も見つからないときは、今までどおり全部のテストで決める。
+function runRedTests(ctx, files) {
+  const cmd = tdd.fileCommand(ctx.config, files);
+  if (cmd) {
+    console.log(`[ai-dev] red を検証（書いたテストだけ。失敗するはず）: ${cmd}`);
+    const r = tdd.runCommand(ctx.root, cmd);
+    if (!r.broken && r.code !== 0 && !/\bno tests? (were |was )?(ran|run|found|collected)\b|collected 0 items/i.test(r.out)) return { ...r, files };
+    console.log("[ai-dev] 書いたテストだけでは失敗を確かめられなかったので、全部のテストで確かめます。");
+  }
+  return runTests(ctx, "red を検証（テストが失敗するはず）");
+}
+
+// red を書いたテストだけで確かめたときは、green で同じ命令が通ることも確かめる（命令の誤りによる失敗を、red と取り違えないため）。
+function mustFileCommandPass(ctx, entry) {
+  const cmd = tdd.fileCommand(ctx.config, entry.red_files || []);
+  if (!cmd) return;
+  console.log(`[ai-dev] red と同じ命令が通ることを確認: ${cmd}`);
+  const r = tdd.runCommand(ctx.root, cmd);
+  if (r.broken || r.code !== 0) {
+    fail(`全部のテストは通りますが、red で使った命令（test_file_command）が通りません。red の失敗が、テストではなく命令の誤りだったおそれがあります。\n命令: ${cmd}\n命令の誤りなら、.ai-dev/config.json の test_file_command を人に直してもらってください（空にすると、全部のテストで確かめます）。テストが単独で動かないのが原因なら、tdd.js back --reason "…" で直してください。\n${r.tail}`);
+  }
+}
+
 // 段階をコミットする。失敗したら、ここで止まる（段階を進める前に呼ぶので、段階も失敗の回数も変わらない）。
 function commit(ctx, message) {
   for (const args of [["add", "-A"], ["commit", "-q", "--allow-empty", "-m", message]]) {
@@ -196,7 +220,8 @@ function cmdRed(ctx, args) {
   const wi = args.indexOf("--waive");
   const waive = wi >= 0 ? (args[wi + 1] || "").trim() : "";
   if (wi >= 0 && !waive) fail('--waive には理由が必要です: node tdd.js red --waive "なぜ最初から通るのか"');
-  const r = runTests(ctx, "red を検証（テストが失敗するはず）");
+  const r = runRedTests(ctx, tdd.runnableTests(tests, task.testFiles));
+  delete entry.red_files;
   if (r.code === 0 && waive) {
     // 既存の成果物を調べるだけのタスク。red は免除し、理由を記録に残す。
     mustLintAtRed(ctx, entry);
@@ -228,6 +253,7 @@ function cmdRed(ctx, args) {
   mustLintAtRed(ctx, entry);
   const msg = commit(ctx, `red(${id}): ${task.title}`);
   entry.tests = now.tests;
+  if (r.files) entry.red_files = r.files;
   entry.step = "green";
   record(entry, "red", { exit: r.code, tests });
   save(ctx);
@@ -247,6 +273,7 @@ function testsUnchanged(ctx, entry, task) {
 function cmdGreen(ctx) {
   const { id, entry, task } = activeOrFail(ctx, "green");
   testsUnchanged(ctx, entry, task);
+  const before = snap(ctx, task);
   const r = runTests(ctx, "green を検証（テストが通るはず）");
   if (r.code !== 0) {
     record(entry, "green-rejected", { exit: r.code });
@@ -264,7 +291,12 @@ function cmdGreen(ctx) {
 ${l.tail}`);
     }
   }
+  mustFileCommandPass(ctx, entry);
   const msg = commit(ctx, `green(${id}): ${task.title}`);
+  // 確かめた中身とコミットした中身が同じときだけ、refactor で省けるように印を残す（コミット前の自動整形などで変わったら残さない）。
+  const after = snap(ctx, task);
+  const same = !tdd.changed(before.src, after.src).length && !tdd.changed(before.tests, after.tests).length;
+  entry.verified = same ? tdd.verifiedMark(ctx.root, ctx.config) : null;
   entry.step = "refactor";
   record(entry, "green", { exit: r.code });
   save(ctx);
@@ -272,9 +304,14 @@ ${l.tail}`);
 }
 
 // refactor: テストを変えずに、テストと lint が通ることを確かめてコミットし、タスクを完了にする。
+// green で確かめたときから何も変わっていなければ、同じ確認になるので、テストと lint は省く。
 function cmdRefactor(ctx) {
   const { id, entry, task } = activeOrFail(ctx, "refactor");
   testsUnchanged(ctx, entry, task);
+  if (entry.verified && entry.verified === tdd.verifiedMark(ctx.root, ctx.config)) {
+    const msg = commit(ctx, `refactor(${id}): ${task.title}（変更なし）`);
+    return finishTask(ctx, id, entry, { exit: 0, unchanged: true }, `[ai-dev] green のあと何も変わっていないので、テストと lint は省きました。\n[ai-dev] ${id} が完了しました。${msg}`);
+  }
   const r = runTests(ctx, "refactor を検証（テストが通るはず）");
   if (r.code !== 0) {
     record(entry, "refactor-rejected", { exit: r.code });
@@ -292,11 +329,17 @@ function cmdRefactor(ctx) {
     }
   }
   const msg = commit(ctx, `refactor(${id}): ${task.title}`);
+  finishTask(ctx, id, entry, { exit: r.code }, `${r.tail}\n[ai-dev] ${id} が完了しました。${msg}`);
+}
+
+// タスクを完了にして記録し、残りのタスクを表示する。
+function finishTask(ctx, id, entry, extra, text) {
+  delete entry.verified;
   entry.step = "done";
-  record(entry, "refactor", { exit: r.code });
+  record(entry, "refactor", extra);
   save(ctx);
   const left = tdd.remaining(ctx.f);
-  console.log(`${r.tail}\n[ai-dev] ${id} が完了しました。${msg}\n[ai-dev] ${left.length ? `残りのタスク: ${left.join("・")}` : "すべてのタスクが完了しました。"}`);
+  console.log(`${text}\n[ai-dev] ${left.length ? `残りのタスク: ${left.join("・")}` : "すべてのタスクが完了しました。"}`);
 }
 
 // back: 理由を記録して、green・refactor から red に戻す（テストを直すため）。
@@ -307,6 +350,7 @@ function cmdBack(ctx, args) {
   const { id, entry, task } = activeOrFail(ctx, ["green", "refactor"]);
   entry.base = snap(ctx, task);
   delete entry.tests;
+  delete entry.verified;
   entry.step = "red";
   record(entry, "back", { reason });
   save(ctx);

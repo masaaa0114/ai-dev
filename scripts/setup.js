@@ -49,9 +49,13 @@ function detect(root) {
     merge_by: "human",
     max_parallel: 3,
     test_command: "",
+    // red で、書いたテストのファイルだけを動かす命令（{files} に入る）。空なら全部のテストを動かす。
+    test_file_command: "",
     lint_command: "",
     coverage_min: 80,
     coverage_command: "",
+    // coverage_command が test_command と同じテストを全部動かし、テストの失敗で失敗するなら true（レビューで二重に動かさない）。
+    coverage_runs_tests: false,
     // AI が質問するときに見るファイル（人が自由に編集できる）の場所。
     question_context: questions.DEFAULT_PATH,
     // このアプリで高リスクとする場所（パスの一部。例: "src/billing/"）。決まった場所（認証・お金・DB の形など）は lib/risk.js が見る。
@@ -71,9 +75,13 @@ function detect(root) {
     if (/pytest/.test(t)) {
       config.test_command = "python -m pytest";
       reasons.test_command = "pyproject.toml に pytest がある";
+      config.test_file_command = "python -m pytest {files}";
+      reasons.test_file_command = "red で、書いたテストだけを動かす（pytest）";
     }
     if (/pytest-cov/.test(t)) {
       config.coverage_command = "python -m pytest --cov";
+      config.coverage_runs_tests = true;
+      reasons.coverage_runs_tests = "カバレッジの計測が、テスト全体の確認を兼ねる";
       reasons.coverage_command = "pyproject.toml に pytest-cov がある";
     }
     if (/ruff/.test(t)) {
@@ -92,6 +100,10 @@ function detect(root) {
       config.coverage_command = "npm run coverage";
       reasons.coverage_command = "package.json に coverage スクリプトがある";
     } else if (!config.coverage_command && deps.c8 && s.test) {
+      if (config.test_command === "npm test") {
+        config.coverage_runs_tests = true;
+        reasons.coverage_runs_tests = "カバレッジの計測が、テスト全体の確認を兼ねる";
+      }
       config.coverage_command = "npx c8 npm test";
       reasons.coverage_command = "package.json に c8 がある";
     }
@@ -101,6 +113,7 @@ function detect(root) {
     }
   }
   if (!config.test_command) reasons.test_command = "見つからなかった（人に聞く）";
+  if (!config.test_file_command) reasons.test_file_command = "空のままなら、red でも全部のテストを動かす（例: node --test {files}）";
   if (!config.lint_command) reasons.lint_command = "見つからなかった（人に聞く）";
   reasons.question_context = "AI が質問するときに見るファイル。中身は自由に編集でき、別のファイルのパスにも変えられる";
   reasons.coverage_min = "標準の値 [推定]";
@@ -168,6 +181,9 @@ function apply(root, sets) {
   const configFile = path.join(aiDev, "config.json");
   if (fs.existsSync(configFile)) throw new Error(".ai-dev/config.json はすでにあります（準備済み）。");
   const { config } = detect(root);
+  // テストのコマンドを人が変えたら、案のコマンドに合わせた設定は使わない（一緒に指定されたものは使う）。
+  if ("test_command" in sets && sets.test_command !== config.test_command) Object.assign(config, { test_file_command: "", coverage_runs_tests: false });
+  if ("coverage_command" in sets && sets.coverage_command !== config.coverage_command) config.coverage_runs_tests = false;
   Object.assign(config, sets);
   const done = [];
   fs.mkdirSync(aiDev, { recursive: true });
