@@ -44,6 +44,8 @@ test("SET-03 どちらもない: 空にして、人に聞くと伝える", () =>
 test("SET-04・05 Python: pyproject.toml に書かれた道具だけを案に出す", () => {
   assert.deepEqual(detect({ "pyproject.toml": PYPROJECT }).commands, PYTHON);
   assert.deepEqual(detect({ "pyproject.toml": '[project]\nname = "x"\n' }).commands, ["", "", ""]);
+  const multi = '[project.optional-dependencies]\ndev = ["pytest", "pytest-cov", "pytest-xdist"]\n';
+  assert.deepEqual(detect({ "pyproject.toml": multi }).commands, ["python -m pytest -n auto", "python -m pytest -n auto --cov", ""]);
 });
 
 test("SET-06〜08 Node: scripts と c8 から案を出す。{} でも例外にならない", () => {

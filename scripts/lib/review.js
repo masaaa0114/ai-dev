@@ -109,6 +109,17 @@ function dirtyFiles(root) {
   return r.status === 0 ? r.stdout.split(/\r?\n/).filter(Boolean) : [];
 }
 
+// カバレッジの計測が、テスト全体の確認を兼ねるか。項目がない（この項目ができる前に準備した）プロジェクトでは、
+// test_command に --cov の指定だけを足した pytest の命令のときに、兼ねるとみなす。false にしてあるときは、人の決めたとおりにする。
+function coversTests(config) {
+  if (config.coverage_runs_tests !== undefined) return config.coverage_runs_tests === true;
+  const words = (s) => String(s || "").trim().split(/\s+/);
+  const base = words(config.test_command);
+  const cov = words(config.coverage_command);
+  if (!/^((python3?|py) -m pytest|pytest)( |$)/.test(base.join(" "))) return false;
+  return base.every((w, i) => cov[i] === w) && cov.length > base.length && cov.slice(base.length).every((w) => /^--cov(-(report|fail-under|branch|config))?(=[^\s;&|<>]+)?$/.test(w));
+}
+
 // カバレッジのコマンドの出力から、全体のカバレッジ（%）を読み取る。読めなければ null。
 function parseCoverage(text) {
   // c8・jest は「All files」、Node 標準（--experimental-test-coverage）は「all files」と出す。
@@ -129,7 +140,8 @@ function runChecks(root, featureId, f, config) {
   const info = [];
 
   const dirty = dirtyFiles(root);
-  if (dirty.length) errors.push(`コミットしていない変更があります（成果物以外）:\n  ${dirty.join("\n  ")}`);
+  const loose = dirty.some((l) => l.startsWith("??"));
+  if (dirty.length) errors.push(`コミットしていない変更があります（成果物以外）:\n  ${dirty.join("\n  ")}${loose ? "\n  （?? は git に入っていないファイルです。アプリに要るものか、人に確かめてください。要らないものは、人が別の場所に移すか、.git/info/exclude に名前を足します。AI が消したり、確かめずにコミットしたりしないでください）" : ""}`);
 
   // 1. TDD の記録: すべてのタスクが red → green → refactor を終えている。
   const entries = Object.entries(f.tdd || {});
@@ -144,7 +156,7 @@ function runChecks(root, featureId, f, config) {
   // 2. テスト全体。coverage_runs_tests が true なら、カバレッジの計測（テスト全体を動かす）が通ったときに兼ねる。
   // 計測が失敗したときは、テストの失敗かカバレッジの不足かを分けるため、test_command も動かす。
   const cov = config.coverage_command ? tdd.runCommand(root, config.coverage_command) : null;
-  const shared = !!cov && config.coverage_runs_tests === true && !cov.broken && cov.code === 0;
+  const shared = !!cov && coversTests(config) && !cov.broken && cov.code === 0;
   if (!config.test_command) errors.push("config.json の test_command が空です。");
   else if (shared) info.push("テスト全体: 通る（カバレッジの計測と兼ねる）");
   else {
@@ -361,4 +373,4 @@ function writeAcceptance(root, featureId, f) {
   return { dest, auto, manual, visual, bad: auto.filter((a) => a.tests.length === 0) };
 }
 
-module.exports = { acsWithTests, renderChecksMd, acceptanceItems, recordVerify, approvalBlocker, AUTO, MANUAL, listAcs, listVisualChecks, listFindings, unresolved, runChecks, recordChecks, checkFresh, writeAcceptance, parseCoverage, headSha, dirtyFiles };
+module.exports = { coversTests, acsWithTests, renderChecksMd, acceptanceItems, recordVerify, approvalBlocker, AUTO, MANUAL, listAcs, listVisualChecks, listFindings, unresolved, runChecks, recordChecks, checkFresh, writeAcceptance, parseCoverage, headSha, dirtyFiles };

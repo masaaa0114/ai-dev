@@ -127,6 +127,29 @@ function snapshot(root, extraTests) {
   return snap;
 }
 
+// git に入っていない（未追跡の）ファイルの、名前と内容のハッシュ。文書・設定など（isIgnored）と、準備で作る git の設定は除く。
+function untracked(root) {
+  const g = spawnSync("git", ["ls-files", "-o", "--exclude-standard", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const out = {};
+  for (const rel of (g.stdout || "").split("\0").filter(Boolean)) {
+    if (isIgnored(rel) || /^\.git(ignore|attributes)$/.test(rel)) continue;
+    try {
+      out[normRel(rel)] = crypto.createHash("sha256").update(fs.readFileSync(path.join(root, rel))).digest("hex");
+    } catch {
+      continue; // 消されたファイル・フォルダ（入れ子のリポジトリなど）
+    }
+  }
+  return out;
+}
+
+// タスクを始める前からあり、始めてから変わっていない未追跡のファイル。タスクで作ったものではないので、コミットに入れない。
+// before: 始めたときの untracked の結果（記録がなければ、なし）。
+function foreign(root, before) {
+  if (!before || !Object.keys(before).length) return [];
+  const now = untracked(root);
+  return Object.keys(before).filter((p) => now[p] === before[p]);
+}
+
 // 追加・変更・削除されたファイルの一覧。
 function changed(before, after) {
   const out = [];
@@ -163,20 +186,35 @@ function runnableTests(files, listed = []) {
   return out.every((p) => /^[\p{L}\p{N}_.][\p{L}\p{N}_./-]*$/u.test(p)) ? out : [];
 }
 
+// test_file_command の項目がない（この項目ができる前に準備した）プロジェクトの標準。pytest だけの単純な命令のときだけ決める。
+// 空文字にしてあるときは、人が「使わない」と決めたものとして、ここには来ない。
+function defaultFileCommand(testCommand) {
+  const m = String(testCommand || "").trim().match(/^((?:python3?|py) -m pytest|pytest)(?: -q)?(?: -n (?:auto|\d+))?$/);
+  return m ? `${m[1]} {files}` : "";
+}
+
 // test_file_command の {files} に、テストのファイルを入れたコマンド。設定やファイルがなければ null。
 function fileCommand(config, files) {
-  const cmd = config.test_file_command;
+  const cmd = config.test_file_command === undefined ? defaultFileCommand(config.test_command) : config.test_file_command;
   if (typeof cmd !== "string" || !cmd.includes("{files}") || !files.length) return null;
   return cmd.split("{files}").join(files.join(" "));
 }
 
 // 確かめた中身が今と同じかを比べるための印（今のコミットと、テスト・lint のコマンド）。コミットしていない変更があれば null。
-function verifiedMark(root, config) {
+// before: 始める前からある未追跡のファイル（foreign を参照）。変わっていなければ、変更とは数えない。
+function verifiedMark(root, config, before) {
   const run = (...args) => spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   const head = run("rev-parse", "HEAD");
-  const status = run("status", "--porcelain", "--untracked-files=all");
-  if (head.status !== 0 || status.status !== 0 || status.stdout.trim()) return null;
+  const status = run("status", "--porcelain", "--untracked-files=all", "--no-renames", "-z");
+  if (head.status !== 0 || status.status !== 0) return null;
+  const skip = new Set(foreign(root, before).map((p) => `?? ${prefix(root)}${p}`));
+  if (status.stdout.split("\0").some((l) => l && !skip.has(l))) return null;
   return JSON.stringify([head.stdout.trim(), config.test_command || "", config.lint_command || ""]);
+}
+
+// リポジトリの一番上から見た、root の場所（一番上なら空）。git status の名前は、一番上から数えるため。
+function prefix(root) {
+  return (spawnSync("git", ["rev-parse", "--show-prefix"], { cwd: root, encoding: "utf8" }).stdout || "").trim();
 }
 
 // TDD の決まりの例外を使った記録（back・reset-base・red の免除・back のあとの red）。レビューで人と AI が確かめる。
@@ -216,6 +254,8 @@ module.exports = {
   currentFeature,
   remaining,
   snapshot,
+  untracked,
+  foreign,
   runnableTests,
   fileCommand,
   verifiedMark,
