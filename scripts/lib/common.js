@@ -103,14 +103,12 @@ function findProjectRoot(startDir) {
 // 本体（CLAUDE_PROJECT_DIR）の state.json を共有する。
 function stateRoot(root) {
   if (fs.existsSync(path.join(root, ".ai-dev", "state.json"))) return root;
-  // シェルから動かすと CLAUDE_PROJECT_DIR がないことがあるので、.git から分かる本体を先に見る。
-  const owner = mainRoot(root);
-  if (owner && fs.existsSync(path.join(owner, ".ai-dev", "state.json"))) return owner;
   const env = process.env.CLAUDE_PROJECT_DIR;
-  if (!env) return root;
-  const main = walkUp(env);
+  const main = env ? walkUp(env) : null;
   if (main && norm(main) !== norm(root) && norm(root).startsWith(norm(main) + "/") && fs.existsSync(path.join(main, ".ai-dev", "state.json"))) return main;
-  return root;
+  // シェルから動かすと CLAUDE_PROJECT_DIR がないことがあるので、.git からも本体を探す。
+  const owner = mainRoot(root);
+  return owner && fs.existsSync(path.join(owner, ".ai-dev", "state.json")) ? owner : root;
 }
 
 // root が別の作業場所（git worktree）なら、その本体のフォルダを返す。本体そのものなら null。
