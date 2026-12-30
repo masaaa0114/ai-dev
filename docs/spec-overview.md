@@ -28,7 +28,7 @@
 | フック | PostToolUse（Write・Edit、サブエージェント） | 確認役が書いた判定ファイルの中身を記録（`lib/verdict.js`） |
 | フック | SessionStart | scripts の場所と作業中の機能を通知 |
 | スクリプト | `state.js` | 下の表 |
-| スクリプト | `tdd.js` | status / start / red [--waive]（lint も確かめる）/ green / refactor / back --reason（green・refactor から）/ reset-base --reason（back の直後だけ）/ add-fix --title --ac --prevent |
+| スクリプト | `tdd.js` | status / start / brief（タスクの資料）/ red [--waive]（lint も確かめる）/ green / refactor / back --reason（green・refactor から）/ reset-base --reason（back の直後だけ）/ add-fix --title --ac --prevent |
 | スクリプト | `review.js` | `check`：機械チェック（テスト・lint・カバレッジ・ACとテストの対応・TDD記録・指摘） |
 | スクリプト | `setup.js` | detect / apply / sync-templates |
 | スクリプト | `profile.js` | 工程ごとの型（モデル・方針）を返す |
@@ -177,6 +177,10 @@ flowchart LR
     RFV -- はい --> DN["タスク完了（各段階をコミット）"] --> ST
 ```
 
+実装の AI は、文書の全文ではなく**タスクの資料**を読む。`tdd.js start` が、対象の要件・AC・SPEC・補足と、計画・UI設計の関係する行、タスクが名指しした章（`plan §1.3` など）を抜き出して表示する。載せなかった章は、行番号つきの目次で示す。もう一度見るときは `tdd.js brief`。
+
+タスクは1機能20個までを目安にする。超えると、`state.js trace` がまとめられそうな組を警告で出す（止めない）。
+
 テストの繰り返しを減らすため、次のように動かす。
 - red: `test_file_command` があれば、書いたテストのファイルだけを先に動かす。失敗すれば red とし、通った・動かせない・テストが見つからないときは全部のテストで決める。
 - green: 必ず全部のテストを動かす。red を書いたテストだけで確かめたときは、同じ命令が通ることも確かめる。
@@ -281,3 +285,4 @@ PATH.md   state.json から自動生成
 - 2026-12-15: 承認を入口・出口・高リスクだけにした流れ（`advance`・`risk`・`fix`・`pr`、`plan-check`、判定ファイル）に合わせて全体を書き直し。高リスクの plan の承認でも判定を確かめる、plan の判定の鮮度を中身で比べる、差し戻し直後は `advance` と承認の質問を止める、再オープンした UI設計を中断後も再開できる、承認を記録できないときは履歴も状態も変えない、`add-fix` で修正元の AC を受け付ける。
 - 2026-12-21: 機能台帳を追加（複数の機能の一覧と順番を、要望書の前に人が承認する。`state.js features`、`[approve:000:features]`）。
 - 2026-12-30: 同じテストの繰り返しを減らす（red は `test_file_command`、変更のない refactor は省く、レビューは `coverage_runs_tests`）。
+- 2026-12-30: 実装の AI が読む量を減らす（`tdd.js start`・`brief` のタスクの資料）。タスクの数の目安（20個）と、まとめる候補の警告を足す。
