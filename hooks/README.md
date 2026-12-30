@@ -17,5 +17,5 @@ PreToolUse は、`Bash`・`PowerShell`・`REPL`（Code Mode）・編集ツール
   - `.claude/settings.json` の `permissions.deny`（`setup.js apply` が足す）。
 - **外部の道具（MCP）:** push・マージをする道具は、どのプロジェクトでも止めます。`.ai-dev/` があるプロジェクトでは、ファイル・ブランチ・コミットを書きかえる道具も止めます（工程と TDD の柵を通らないため）。使ってよい道具は、人が `.ai-dev/config.json` の `fences.allowed_mcp` に名前（末尾 `*` で前方一致）を足します。
 - **シェルのコマンド:** `specs/`・`PATH.md`・`.ai-dev/` を書きかえる書き方と、コマンドの中のコード（`node -e`・`python -c`・ヒアドキュメント・REPL）でのファイルの書きかえを止めます。ファイルは編集ツール（Edit/Write）で書きます。ai-dev の scripts（`state.js`・`tdd.js`・`review.js`・`setup.js`）は止めません。
-- **別の作業場所（worktree）:** worktree で動く AI は、本体とその下のほかの worktree のファイルを、編集ツールで書けません（読むことはできます）。シェルで止めるのは、本体の `specs/`・`PATH.md`・`.ai-dev/`・柵の設定だけです。本体のコードをシェルで書く操作は止めません。
+- **別の作業場所（worktree）:** worktree で動く AI は、本体とその下のほかの worktree のファイルを、編集ツールで書けません（読むことはできます）。シェルで止めるのは、本体の `specs/`・`PATH.md`・`.ai-dev/`・柵の設定だけです。本体のコードをシェルで書く操作は止めません。タスクを並べて進めているときは、作業場所ごとに、そこで始めたタスクの段階（red・green・refactor）で確かめます。合流・取りやめ（`tdd.js join`・`drop`）は、進行役だけが使えます。
 - **`.ai-dev/config.json`:** `setup.js apply` で作ったあとは、AI は変えられません（`test_command` を書きかえてテストの判定をごまかせないように）。変えるときは、人が手で直します。

@@ -115,6 +115,7 @@ function detect(root) {
   if (!config.test_command) reasons.test_command = "見つからなかった（人に聞く）";
   if (!config.test_file_command) reasons.test_file_command = "空のままなら、red でも全部のテストを動かす（例: node --test {files}）";
   if (!config.lint_command) reasons.lint_command = "見つからなかった（人に聞く）";
+  reasons.max_parallel = "変えるファイルが重ならないタスクを、同時に進める数の上限。1 にすると、いつも1つずつ進める";
   reasons.question_context = "AI が質問するときに見るファイル。中身は自由に編集でき、別のファイルのパスにも変えられる";
   reasons.coverage_min = "標準の値 [推定]";
   reasons.profiles = "標準の値（安定型=sonnet、探索型=opus）";

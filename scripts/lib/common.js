@@ -104,10 +104,11 @@ function findProjectRoot(startDir) {
 function stateRoot(root) {
   if (fs.existsSync(path.join(root, ".ai-dev", "state.json"))) return root;
   const env = process.env.CLAUDE_PROJECT_DIR;
-  if (!env) return root;
-  const main = walkUp(env);
+  const main = env ? walkUp(env) : null;
   if (main && norm(main) !== norm(root) && norm(root).startsWith(norm(main) + "/") && fs.existsSync(path.join(main, ".ai-dev", "state.json"))) return main;
-  return root;
+  // シェルから動かすと CLAUDE_PROJECT_DIR がないことがあるので、.git からも本体を探す。
+  const owner = mainRoot(root);
+  return owner && fs.existsSync(path.join(owner, ".ai-dev", "state.json")) ? owner : root;
 }
 
 // root が別の作業場所（git worktree）なら、その本体のフォルダを返す。本体そのものなら null。
@@ -165,6 +166,72 @@ function saveState(root, state) {
   fs.mkdirSync(path.dirname(p.state), { recursive: true });
   writeAtomic(p.state, JSON.stringify(state, null, 2) + "\n");
   writeAtomic(p.pathMd, renderPathMd(state));
+}
+
+// state.json の「読む → 変える → 書く」を、ほかのプロセスと重ねないための鍵。取れたら、放す関数を返す。
+// 並べて進めるタスクの記録が、互いに上書きして消えないようにする。止まったプロセスの鍵は、取り直す。
+const LOCK_WAIT_MS = 20000;
+const LOCK_STALE_MS = 10 * 60 * 1000;
+let held = 0;
+function lockState(root) {
+  if (held) {
+    held++;
+    return () => void held--;
+  }
+  const home = stateRoot(root);
+  // git add で拾われないように、.git の中に置く（.git がフォルダでなければ .ai-dev の中）。
+  const gitDir = path.join(home, ".git");
+  const file = path.join(fs.existsSync(gitDir) && fs.statSync(gitDir).isDirectory() ? gitDir : path.join(home, ".ai-dev"), "ai-dev-state.lock");
+  const until = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      fs.writeFileSync(file, String(process.pid), { flag: "wx" });
+      break;
+    } catch (err) {
+      if (!["EEXIST", "EPERM", "EBUSY", "EACCES"].includes(err.code)) throw err;
+      if (staleLock(file)) {
+        // 名前を変えてから消す（同時に取り直そうとしたとき、片方だけが成功する）。
+        const old = `${file}.${process.pid}.old`;
+        try {
+          fs.renameSync(file, old);
+          fs.unlinkSync(old);
+        } catch {
+          // ほかのプロセスが先に取り直した
+        }
+      } else if (Date.now() > until) throw new Error(`state.json をほかの処理が使っています（${file}）。少し待って、もう一度実行してください。`);
+      sleepMs(25);
+    }
+  }
+  held = 1;
+  const release = () => {
+    if (!held || --held) return;
+    try {
+      fs.unlinkSync(file);
+    } catch {
+      // もう消えている
+    }
+  };
+  // 途中で process.exit しても、鍵を残さない。
+  process.once("exit", () => {
+    if (held) {
+      held = 1;
+      release();
+    }
+  });
+  return release;
+}
+
+// 鍵を持ったプロセスが、もう動いていないか（または長く残りすぎているか）。
+function staleLock(file) {
+  try {
+    if (Date.now() - fs.statSync(file).mtimeMs > LOCK_STALE_MS) return true;
+    const pid = Number(fs.readFileSync(file, "utf8"));
+    if (!pid) return false;
+    process.kill(pid, 0);
+    return false;
+  } catch (err) {
+    return err.code === "ESRCH";
+  }
 }
 
 // 指定したミリ秒だけ待つ（同期で）。
@@ -301,6 +368,7 @@ module.exports = {
   paths,
   loadState,
   saveState,
+  lockState,
   emptyState,
   loadConfig,
   nextPhase,

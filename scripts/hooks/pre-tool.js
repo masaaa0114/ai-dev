@@ -186,6 +186,7 @@ function checkCommand(cmd, input) {
     deny("plan-verdict.md と review-verdict.md は、確認する AI だけが書けます。");
   }
   if (input.agent_id && STATE_WRITE.test(cmd)) deny("状態を変える state.js の命令は、/dev（進行役）だけが使えます。");
+  if (input.agent_id && /tdd\.js["']?\s+(join|drop)\b/.test(cmd)) deny("別の作業場所のタスクを合流する・取りやめる命令（tdd.js join・drop）は、/dev（進行役）だけが使えます。");
   if (/\.ai-dev[\\/]+templates/i.test(cmd) && /(>|rm |del |mv |cp |sed |\btouch\b|Set-Content|Out-File|Remove-Item|Move-Item|Copy-Item)/i.test(text)) {
     deny("テンプレートの原本（.ai-dev/templates）は変更できません。");
   }
@@ -257,7 +258,10 @@ function checkTddEdit(root, abs) {
   const rel = c.relFromRoot(root, abs);
   if (rel.startsWith("..") || path.isAbsolute(rel) || tdd.isIgnored(rel)) return;
   const state = c.loadState(root);
-  const f = state.current && state.features[state.current];
+  // 別の作業場所（レーン）では、そこで始めたタスクの段階で確かめる。成果物は、本体のものを見る。
+  const lane = tdd.laneDir(root);
+  const featureId = tdd.currentFeature(state, lane);
+  const f = featureId && state.features[featureId];
   // 作業中の機能がない（または完了した）ときは、工程の外なので止めない。
   if (!f || f.status === "done") return;
   if (["review", "acceptance"].includes(f.phase) && f.status === "in_progress") {
@@ -267,11 +271,11 @@ function checkTddEdit(root, abs) {
     deny(`今は${c.PHASE_LABELS[f.phase] || f.phase}の工程（${c.statusLabel(f.status)}）です。製品コードとテスト（${rel}）は、実装の工程を始めてから（state.js start）書きます。成果物は specs/、メモは docs/ に書いてください。`);
   }
   if (!f.tdd) deny("TDD の記録がありません。state.js start で実装の工程を始め直してください。");
-  const id = tdd.activeTask(f);
+  const id = tdd.activeTask(f, lane);
   if (!id) deny("実装の工程では、タスクを始めてからコードを書きます。node tdd.js status で着手できるタスクを確かめ、node tdd.js start <タスクID> で始めてください。");
-  if (f.tdd[id].stuck) deny(`${id} は3回続けて失敗したので止まっています。[retry:${c.featureNumber(state.current)}] の質問で、人に聞いてください。`);
+  if (f.tdd[id].stuck) deny(`${id} は3回続けて失敗したので止まっています。[retry:${c.featureNumber(featureId)}] の質問で、人に聞いてください。`);
   const step = f.tdd[id].step;
-  const task = tdd.allTasks(root, state.current, f).find((t) => t.id === id);
+  const task = tdd.allTasks(lane ? c.mainRoot(root) : root, featureId, f).find((t) => t.id === id);
   const isTest = tdd.isTestFile(rel, task ? task.testFiles : []);
   // conftest.py はテストの土台。tasks.md の「テストのファイル」に書いたタスクの red の段階でだけ直せる（green でモンキーパッチしてテストを弱めないように）。
   if (tdd.isConftest(rel) && !(task && task.testFiles.some((t) => t.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase() === rel.toLowerCase()))) {

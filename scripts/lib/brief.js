@@ -189,4 +189,4 @@ function build(root, featureId, task, fix) {
   return [...parts, tail].join("\n\n");
 }
 
-module.exports = { build, MAX };
+module.exports = { build, fileNames, MAX };

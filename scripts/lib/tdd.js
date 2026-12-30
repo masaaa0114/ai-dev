@@ -13,6 +13,7 @@ const STEP_LABELS = {
   red: "red（失敗するテストを書く）",
   green: "green（テストを通す最小のコードを書く）",
   refactor: "refactor（整える）",
+  join: "合流待ち（別の作業場所では完了）",
   done: "完了",
 };
 
@@ -75,9 +76,28 @@ function allTasks(root, featureId, f) {
   return [...parseTasks(root, featureId), ...fixes];
 }
 
-// 着手中（red・green・refactor）のタスクの ID を返す。なければ null。
-function activeTask(f) {
-  return Object.keys(f.tdd || {}).find((id) => ACTIVE.includes(f.tdd[id].step)) || null;
+// root が、タスクを並べて進めるための別の作業場所（レーン）なら、その場所を返す。本体なら null。
+// 自分の state.json を持つ worktree（人が別に開いたもの）は、本体として扱う。
+function laneDir(root) {
+  const git = path.join(root, ".git");
+  if (fs.existsSync(path.join(root, ".ai-dev", "state.json")) || !fs.existsSync(git) || !fs.statSync(git).isFile()) return null;
+  return c.mainRoot(root) ? c.realPath(root) : null;
+}
+
+// タスクの記録が、lane（本体なら null）で進めているものか。
+function inLane(entry, lane) {
+  return lane ? !!entry.lane && c.norm(entry.lane.dir) === c.norm(lane) : !entry.lane;
+}
+
+// 着手中（red・green・refactor）のタスクの ID を返す。なければ null。lane: 別の作業場所で進めるときの、その場所。
+function activeTask(f, lane = null) {
+  return Object.keys(f.tdd || {}).find((id) => ACTIVE.includes(f.tdd[id].step) && inLane(f.tdd[id], lane)) || null;
+}
+
+// 今の作業の対象の機能。レーンでは、そのタスクを始めた機能（途中で本体の機能を切りかえても、取り違えないように）。
+function currentFeature(state, lane = null) {
+  const own = lane && Object.keys(state.features).find((id) => activeTask(state.features[id], lane));
+  return own || state.current;
 }
 
 // まだ完了していないタスクの ID の一覧を返す。
@@ -192,6 +212,8 @@ module.exports = {
   allTasks,
   syncState,
   activeTask,
+  laneDir,
+  currentFeature,
   remaining,
   snapshot,
   runnableTests,

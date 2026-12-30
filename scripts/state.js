@@ -513,6 +513,14 @@ function cmdShow(root) {
 
 const [cmd, ...args] = process.argv.slice(2);
 const root = requireRoot();
+// 状態を変える命令は、並べて進めているタスクの記録と書きこみが重ならないようにする（終わると自動で放す）。
+if (["features", "new", "start", "note", "switch", "ui", "verify", "rewind", "amend", "advance", "risk", "fix", "pr"].includes(cmd)) {
+  try {
+    c.lockState(root);
+  } catch (err) {
+    fail(err.message);
+  }
+}
 if (cmd === "show") cmdShow(root);
 else if (cmd === "features") cmdFeatures(root, args[0]);
 else if (cmd === "new") {
