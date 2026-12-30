@@ -22,6 +22,8 @@ async function main() {
   try {
     const ti = input.tool_input || {};
     const answers = extractAnswers(input);
+    // ほかの作業場所のタスクの記録と、書きこみが重ならないようにする（終わると自動で放す）。
+    c.lockState(root);
     const state = c.loadState(root);
     const notes = [];
     for (const q of ti.questions || []) {
@@ -29,7 +31,7 @@ async function main() {
       if (typeof answer !== "string") continue;
       const retry = (q.question || "").match(RETRY_MARK);
       if (retry) {
-        notes.push(applyRetry(state, retry[1], answer));
+        notes.push(applyRetry(state, retry[1], answer, q.question));
         continue;
       }
       const rw = (q.question || "").match(REWIND_MARK);
@@ -97,6 +99,7 @@ function recordVerdict(input) {
   const root = input.agent_id && c.findProjectRoot(input.cwd);
   if (!root) return;
   try {
+    c.lockState(root);
     const state = c.loadState(root);
     if (verdict.record(root, state, (input.tool_input || {}).file_path, input.agent_type)) c.saveState(root, state);
   } catch (err) {
@@ -178,11 +181,15 @@ function apply(root, state, num, phase, answer) {
 }
 
 // 3回失敗して止まったあと、人が「続ける」を選んだら、もう一度だけ数え直す。
-function applyRetry(state, num, answer) {
+// 並べて進めているときは複数のタスクが止まりうるので、質問の文に書かれた ID のタスクを再開する。
+function applyRetry(state, num, answer, question = "") {
   const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
   const f = id && state.features[id];
-  const stuck = Object.values((f && f.tdd) || {}).find((e) => e.stuck);
-  if (!stuck) return "[ai-dev] 止まっているタスクはありません。";
+  const all = Object.keys((f && f.tdd) || {}).filter((t) => f.tdd[t].stuck);
+  if (!all.length) return "[ai-dev] 止まっているタスクはありません。";
+  const named = all.filter((t) => c.mentionsId(question, t));
+  if (all.length > 1 && named.length !== 1) return `[ai-dev] 止まっているタスクが複数あります（${all.join("・")}）。どれのことか分からないので、何も変えていません。質問の文にタスクの ID を1つだけ書いて、聞き直してください。`;
+  const stuck = f.tdd[named[0] || all[0]];
   f.history.push({ at: new Date().toISOString(), phase: f.phase, decision: "retry", answer });
   if (!answer.trim().startsWith("続ける")) return `[ai-dev] 止まったままです（答え: ${answer}）。人の指示に従ってください。`;
   stuck.stuck = false;

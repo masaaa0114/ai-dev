@@ -28,7 +28,7 @@
 | フック | PostToolUse（Write・Edit、サブエージェント） | 確認役が書いた判定ファイルの中身を記録（`lib/verdict.js`） |
 | フック | SessionStart | scripts の場所と作業中の機能を通知 |
 | スクリプト | `state.js` | 下の表 |
-| スクリプト | `tdd.js` | status / start / brief（タスクの資料）/ red [--waive]（lint も確かめる）/ green / refactor / back --reason（green・refactor から）/ reset-base --reason（back の直後だけ）/ add-fix --title --ac --prevent |
+| スクリプト | `tdd.js` | status / start / join・drop（並べたタスクの合流・取りやめ）/ brief（タスクの資料）/ red [--waive]（lint も確かめる）/ green / refactor / back --reason（green・refactor から）/ reset-base --reason（back の直後だけ）/ add-fix --title --ac --prevent |
 | スクリプト | `review.js` | `check`：機械チェック（テスト・lint・カバレッジ・ACとテストの対応・TDD記録・指摘） |
 | スクリプト | `setup.js` | detect / apply / sync-templates |
 | スクリプト | `profile.js` | 工程ごとの型（モデル・方針）を返す |
@@ -181,6 +181,12 @@ flowchart LR
 
 タスクは1機能20個までを目安にする。超えると、`state.js trace` がまとめられそうな組を警告で出す（止めない）。
 
+変えるファイルが重ならないタスクは、別の作業場所（git worktree）で**並べて進める**。上限は `max_parallel`（1 なら並べない）。
+- 並べてよいのは、依存が終わっていて、「やること」に plan.md のファイル名があり、ほかと重ならないタスクだけ。`tdd.js status` が示し、`tdd.js start` も同じ条件で断る。
+- `start` は、作業場所を機能のブランチの先頭にそろえ、何も変えていない状態でテストが通ることを確かめる（部品のない場所での失敗を、red と取り違えないため）。
+- 終わったタスクは「合流待ち」になる。`tdd.js join` が、作業場所の側で本体の最新と合わせ、テストと lint が通ったものだけを本体に入れる。合流するまで「完了」にならず、待っているタスクも始まらない。
+- 状態は本体の `state.json` の1つだけ。書く直前に鍵を取って読み直し、自分のタスクの記録だけを置きかえる。
+
 テストの繰り返しを減らすため、次のように動かす。
 - red: `test_file_command` があれば、書いたテストのファイルだけを先に動かす。失敗すれば red とし、通った・動かせない・テストが見つからないときは全部のテストで決める。
 - green: 必ず全部のテストを動かす。red を書いたテストだけで確かめたときは、同じ命令が通ることも確かめる。
@@ -287,3 +293,4 @@ PATH.md   state.json から自動生成
 - 2026-12-30: 同じテストの繰り返しを減らす（red は `test_file_command`、変更のない refactor は省く、レビューは `coverage_runs_tests`）。
 - 2026-12-30: 実装の AI が読む量を減らす（`tdd.js start`・`brief` のタスクの資料）。タスクの数の目安（20個）と、まとめる候補の警告を足す。
 - 2026-12-30: 要件・仕様・計画・実装の AI は、constitution の決まりがそのまま当てはまることを人に聞かない。迷うとき・仕様や補足と食い違うときは聞く。
+- 2026-12-30: 変えるファイルが重ならないタスクを、別の作業場所で並べて進める（`max_parallel`、`tdd.js join`・`drop`、状態「合流待ち」、`state.json` の鍵）。
