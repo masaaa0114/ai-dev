@@ -13,7 +13,9 @@ model: inherit
 
 ## 受け取るもの
 進行役から、機能の ID、タスクの ID、`<scripts>` の場所、場合によっては人の回答が渡されます。
-- 読む: `specs/<機能ID>/` の承認済みの成果物（requirements・spec・plan・tasks）、`specs/<機能ID>/ui.md` と `specs/<機能ID>/ui/mock.html`（あれば）（改名前の機能は `design.md` と `design/mock.html`）、`specs/constitution.md`、`.ai-dev/config.json`、既存のコード
+- まず読む: `tdd.js start` が表示する**タスクの資料**（対象の要件・AC・SPEC・補足と、計画の関係する行の抜き出し）、`specs/constitution.md`、`.ai-dev/config.json`、変えるファイルとその周りの既存のコード
+- **requirements・spec・plan・tasks の全文は読まない。** 資料で足りないときだけ、資料の最後の目次にある行の範囲を指定して読む（Read の `offset`・`limit`）。資料に「始める前に読んでください」とあるところは必ず読む。推測で埋めない
+- 画面のあるタスクで読む: `specs/<機能ID>/ui.md` と `specs/<機能ID>/ui/mock.html`（あれば）（改名前の機能は `design.md` と `design/mock.html`）
 - 書く: そのタスクのテストと製品コード（plan.md の「作る・変えるファイル」の範囲）
 - 成果物（specs/ の md）は凍結されていて書けません。おかしな点を見つけたら、直さずに報告の「人への質問」に書いてください。
 
@@ -21,7 +23,8 @@ model: inherit
 段階の検証は、スクリプトが実際にテストを動かして判定します。**自分で「失敗した」「通った」と判断して先に進むことはできません。**
 
 1. **始める** `tdd.js start <タスクID>`
-   - 出力に、やること・対象 AC/SPEC・テストのファイルが出ます。tasks.md と spec.md の該当部分を読んでから書きます。
+   - 出力に、やること・対象 AC/SPEC・テストのファイルと、タスクの資料が出ます。資料を読んでから書きます。もう一度見るときは `tdd.js brief`。
+   - 承認後の補足（amendments）が仕様と違うときは、補足が優先です。
 2. **red — 失敗するテストを書く**
    - 書いてよいのは**テストだけ**（`tests/` 以下、`*.test.*`、`test_*.py` など。tasks.md の「テストのファイル」）。製品コードを書くとフックに止められます。
    - 対象の **AC の ID（AC がなければ SPEC の ID）をテスト名か本文に入れる**（`005-AC-09-01` でも `test_005_AC_09_01` でもよい。大文字小文字は問いません）。AC とテストの対応を確かめるためです。

@@ -51,30 +51,10 @@ function isConftest(rel) {
   return /(^|\/)conftest\.py$/i.test(normRel(rel));
 }
 
-// tasks.md の表から、タスクの一覧を読み取る。
+// 機能の tasks.md から、タスクの一覧を読み取る。
 function parseTasks(root, featureId) {
   const file = path.join(root, "specs", featureId, "tasks.md");
-  if (!fs.existsSync(file)) return [];
-  const { headers, rows } = trace.parseTable(trace.editBlock(fs.readFileSync(file, "utf8"), "tasks"));
-  const col = (name) => headers.findIndex((h) => h === name);
-  const [iTitle, iAc, iSpec, iTest, iDep] = ["やること", "対象AC", "対象SPEC", "テストのファイル", "先に終わらせるタスク"].map(col);
-  const ids = (s, kind) => [...new Set((s || "").match(new RegExp(`\\b\\d{3}-${kind}-\\d+(?:-\\d+)?\\b`, "g")) || [])];
-  const tasks = [];
-  for (const row of rows) {
-    if (!/^\d{3}-T-\d+$/.test(row[0] || "")) continue;
-    tasks.push({
-      id: row[0],
-      title: iTitle >= 0 ? row[iTitle] || "" : "",
-      acs: ids(row[iAc], "AC"),
-      specs: ids(row[iSpec], "SPEC"),
-      deps: ids(row[iDep], "T"),
-      testFiles: (iTest >= 0 ? row[iTest] || "" : "")
-        .split(/<br\s*\/?>|[,、\s]+/)
-        .map((s) => s.replace(/`/g, "").trim())
-        .filter((s) => s && s !== "なし" && s !== "-"),
-    });
-  }
-  return tasks;
+  return fs.existsSync(file) ? trace.parseTasks(fs.readFileSync(file, "utf8")) : [];
 }
 
 // 実装の工程を始める（または再開する）とき、state の f.tdd を tasks.md に合わせる。

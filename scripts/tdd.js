@@ -4,6 +4,7 @@
 //
 //   node tdd.js status               タスクごとの進み具合と、今着手できるタスクを表示する
 //   node tdd.js start <タスクID>     タスクを始める（red の段階に入る）
+//   node tdd.js brief [タスクID]      タスクの資料（関係する要件・仕様・補足・計画だけの抜き出し）を表示する（start でも表示する）
 //   node tdd.js red [--waive 理由]   red を検証する: テストが書かれ、実際に失敗していること → green へ（test_file_command があれば、書いたテストだけを先に動かす。--waive: 既存の成果物を調べるだけで、最初から通ってよいタスク）
 //   node tdd.js green                green を検証する: テストが通ること（テストは書き換えていないこと）→ refactor へ
 //   node tdd.js refactor             refactor を検証する: テスト（と lint）が通ること → タスク完了（green から変更がなければ省く）
@@ -20,6 +21,7 @@ const { spawnSync } = require("child_process");
 const c = require("./lib/common");
 const tdd = require("./lib/tdd");
 const review = require("./lib/review");
+const brief = require("./lib/brief");
 
 // エラーを表示して、終了コード 1 で終わる。
 function fail(msg) {
@@ -175,6 +177,13 @@ function cmdStatus(ctx) {
   save(ctx);
 }
 
+// brief: タスクの資料を表示する。ID がなければ着手中のタスク。
+function cmdBrief(ctx, id = tdd.activeTask(ctx.f)) {
+  const task = ctx.tasks.find((t) => t.id === id);
+  if (!task) fail(`${id || "(指定なし)"} という タスクはありません。node tdd.js brief <タスクID> で指定してください。`);
+  console.log(brief.build(ctx.root, ctx.state.current, task, ctx.f.tdd[id].fix));
+}
+
 // start: タスクを始める（依存するタスクが終わっているかを確かめ、今のファイルを基準として記録し、red に入る）。
 function cmdStart(ctx, id) {
   const task = ctx.tasks.find((t) => t.id === id);
@@ -194,6 +203,13 @@ function cmdStart(ctx, id) {
   const ids = requiredIds(ctx, task);
   console.log(`[ai-dev] ${id} を始めました。red の段階です: 失敗するテストだけを書いてください（製品コードは書けません）。`);
   console.log(`  やること: ${task.title}\n  対象: ${[...task.acs, ...task.specs].join("・") || "-"}\n  テストのファイル: ${task.testFiles.join("・") || "（tasks.md に指定なし）"}\n  ${ids.length ? `テスト名か本文に ${ids.join("・")} を含めてください。` : "テストに含める ID はありません（対象は「人が確認」の AC だけです）。"}`);
+  // 資料が作れなくても、タスクは始められるようにする（そのときは元の文書を読む）。
+  try {
+    console.log("");
+    cmdBrief(ctx, id);
+  } catch (err) {
+    console.log(`[ai-dev] タスクの資料を作れませんでした（${err.message}）。specs/${ctx.state.current}/ の文書を読んでください。`);
+  }
 }
 
 // red: テストだけが書かれ、実際に失敗することを確かめてコミットし、green へ進める（--waive・back のあとの例外も扱う）。
@@ -406,6 +422,7 @@ const [cmd, ...args] = process.argv.slice(2);
 const ctx = setup();
 if (cmd === "status") cmdStatus(ctx);
 else if (cmd === "start") cmdStart(ctx, args[0]);
+else if (cmd === "brief") cmdBrief(ctx, args[0]);
 else if (cmd === "red") cmdRed(ctx, args);
 else if (cmd === "green") cmdGreen(ctx);
 else if (cmd === "refactor") cmdRefactor(ctx);
@@ -413,4 +430,4 @@ else if (cmd === "back") cmdBack(ctx, args);
 else if (cmd === "reset-base") cmdResetBase(ctx, args);
 else if (cmd === "rebase") fail('tdd.js rebase は reset-base に改名しました（git rebase とは別の操作です）: node tdd.js reset-base --reason "…"');
 else if (cmd === "add-fix") cmdAddFix(ctx, args);
-else fail("使い方: tdd.js status | start <タスクID> | red [--waive 理由] | green | refactor | back --reason 理由 | reset-base --reason 理由 | add-fix --title X --ac <AC ID> --prevent Y");
+else fail("使い方: tdd.js status | start <タスクID> | brief [タスクID] | red [--waive 理由] | green | refactor | back --reason 理由 | reset-base --reason 理由 | add-fix --title X --ac <AC ID> --prevent Y");

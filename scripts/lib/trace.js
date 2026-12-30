@@ -4,6 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 const c = require("./common");
+const taskSize = require("./task-size");
 
 // ID を定義する表（成果物のファイル・EDIT の範囲）。この表の1列目が ID の行だけを読む。
 const KINDS = {
@@ -48,6 +49,30 @@ function parseTable(block) {
   const rows = lines.map(cells).filter((r) => !r.every((s) => /^:?-{3,}:?$/.test(s) || s === ""));
   if (rows.length === 0) return { headers: [], rows: [] };
   return { headers: rows[0], rows: rows.slice(1) };
+}
+
+// tasks.md の本文の表から、タスクの一覧を読み取る。
+function parseTasks(text) {
+  const { headers, rows } = parseTable(editBlock(text, "tasks"));
+  const col = (name) => headers.findIndex((h) => h === name);
+  const [iTitle, iAc, iSpec, iTest, iDep] = ["やること", "対象AC", "対象SPEC", "テストのファイル", "先に終わらせるタスク"].map(col);
+  const ids = (s, kind) => [...new Set((s || "").match(new RegExp(`\\b\\d{3}-${kind}-\\d+(?:-\\d+)?\\b`, "g")) || [])];
+  const tasks = [];
+  for (const row of rows) {
+    if (!/^\d{3}-T-\d+$/.test(row[0] || "")) continue;
+    tasks.push({
+      id: row[0],
+      title: iTitle >= 0 ? row[iTitle] || "" : "",
+      acs: ids(row[iAc], "AC"),
+      specs: ids(row[iSpec], "SPEC"),
+      deps: ids(row[iDep], "T"),
+      testFiles: (iTest >= 0 ? row[iTest] || "" : "")
+        .split(/<br\s*\/?>|[,、\s]+/)
+        .map((s) => s.replace(/`/g, "").trim())
+        .filter((s) => s && s !== "なし" && s !== "-"),
+    });
+  }
+  return tasks;
 }
 
 // phase が upTo と同じか、それより前の工程か。
@@ -122,6 +147,12 @@ function analyze(docs, upTo, num) {
   }
   for (const rr of refRows) {
     for (const r of rr.refs) if (!items.has(r) && r.slice(0, 3) === num) errors.push(`リンク切れ: ${rr.where} が参照している ${r} がありません`);
+  }
+
+  // タスクが多すぎる（タスク分けの工程でだけ知らせる。承認のあとは変えられないため）。
+  if (upTo === "tasks" && docs["tasks.md"] !== undefined) {
+    const w = taskSize.warning(parseTasks(docs["tasks.md"]));
+    if (w) warnings.push(w);
   }
 
   const all = (kind) => [...items.values()].filter((it) => it.kind === kind);
@@ -261,4 +292,4 @@ function writeTraceMd(root, featureId, phase, result) {
   return dest;
 }
 
-module.exports = { analyze, parseTable, editBlock, traceFeature, renderTraceMd, writeTraceMd };
+module.exports = { parseTasks, analyze, parseTable, editBlock, traceFeature, renderTraceMd, writeTraceMd };
