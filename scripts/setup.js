@@ -73,13 +73,15 @@ function detect(root) {
   if (fs.existsSync(pyproject)) {
     const t = fs.readFileSync(pyproject, "utf8");
     if (/pytest/.test(t)) {
-      config.test_command = "python -m pytest";
-      reasons.test_command = "pyproject.toml に pytest がある";
+      // pytest-xdist があれば、テストを同時に動かす（red の1ファイルだけのときは、始める手間のほうが大きいので使わない）。
+      const multi = /pytest-xdist/.test(t);
+      config.test_command = `python -m pytest${multi ? " -n auto" : ""}`;
+      reasons.test_command = multi ? "pyproject.toml に pytest と pytest-xdist がある（テストを同時に動かす）" : "pyproject.toml に pytest がある。pytest-xdist を足して -n auto を付けると、テストを同時に動かせる";
       config.test_file_command = "python -m pytest {files}";
       reasons.test_file_command = "red で、書いたテストだけを動かす（pytest）";
     }
     if (/pytest-cov/.test(t)) {
-      config.coverage_command = "python -m pytest --cov";
+      config.coverage_command = `${config.test_command || "python -m pytest"} --cov`;
       config.coverage_runs_tests = true;
       reasons.coverage_runs_tests = "カバレッジの計測が、テスト全体の確認を兼ねる";
       reasons.coverage_command = "pyproject.toml に pytest-cov がある";

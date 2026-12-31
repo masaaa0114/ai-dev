@@ -179,3 +179,52 @@ test("setup: 案の命令に合わせて設定し、人が命令を変えたら�
   assert.deepEqual(apply("coverage_command=make cov"), ["python -m pytest {files}", false]);
   assert.deepEqual(apply("test_command=make test", "test_file_command=make one F={files}", "coverage_runs_tests=true"), ["make one F={files}", true]);
 });
+
+test("始める前からある、git に入っていないファイルは、どの段階でもコミットに入れず、refactor の省略も妨げない", () => {
+  const n = counter();
+  const root = h.projectInImplement();
+  setConfig(root, { test_command: n.cmd("all"), test_file_command: "", lint_command: "" });
+  light.write(root, "鍵の確認 [1].py", "secret");
+  light.write(root, "work/later.py", "x");
+  ok(tdd(root, "start", "001-T-01"));
+  light.write(root, "tests/a.test.js", BODY);
+  assert.match(ok(tdd(root, "red")).out, /コミットに入れていません: .*鍵の確認 \[1\]\.py/);
+  light.write(root, "src/a.txt", "ok");
+  // 始めたあとにタスクで変えたものは、タスクの変更としてコミットする。
+  light.write(root, "work/later.py", "タスクで変えた");
+  ok(tdd(root, "green"));
+  assert.match(ok(tdd(root, "refactor")).out, /テストと lint は省きました/);
+  const files = h.git(root, "ls-files", "-z").stdout.split("\0");
+  for (const p of ["src/a.txt", "tests/a.test.js", "work/later.py"]) assert.ok(files.includes(p), p);
+  assert.ok(!files.includes("鍵の確認 [1].py"));
+  assert.equal(fs.readFileSync(path.join(root, "鍵の確認 [1].py"), "utf8"), "secret");
+  assert.equal(task(root).foreign, undefined);
+});
+
+test("refactor: 始める前からあるファイルでも、green のあとに変わったら省かない", () => {
+  const n = counter();
+  const root = h.projectInImplement();
+  setConfig(root, { test_command: n.cmd("all"), test_file_command: "", lint_command: "" });
+  light.write(root, "memo.py", "1");
+  ok(tdd(root, "start", "001-T-01"));
+  light.write(root, "tests/a.test.js", BODY);
+  ok(tdd(root, "red"));
+  light.write(root, "src/a.txt", "ok");
+  ok(tdd(root, "green"));
+  light.write(root, "memo.py", "2");
+  assert.doesNotMatch(ok(tdd(root, "refactor")).out, /省きました/);
+});
+
+test("古い設定（項目がない）: 単純な pytest だけ、red の命令とカバレッジの兼用を補う", () => {
+  const file = (config) => lib.fileCommand(config, ["tests/test_a.py"]);
+  assert.equal(file({ test_command: "python -m pytest" }), "python -m pytest tests/test_a.py");
+  assert.equal(file({ test_command: "pytest -q -n auto" }), "pytest tests/test_a.py");
+  assert.equal(file({ test_command: "python -m pytest", test_file_command: "" }), null);
+  for (const cmd of ["npm test", "python -m pytest tests/unit", "cd app && pytest", undefined]) assert.equal(file({ test_command: cmd }), null, cmd);
+  const { coversTests } = require("../scripts/lib/review");
+  const base = { test_command: "python -m pytest", coverage_command: "python -m pytest --cov=app --cov-report=term-missing --cov-fail-under=80" };
+  assert.equal(coversTests(base), true);
+  assert.equal(coversTests({ ...base, coverage_runs_tests: false }), false);
+  for (const cov of ["python -m pytest", "python -m pytest --cov=app tests/unit", "python -m pytest --cov=app || true", "python -m pytest --cov=app -k x", "", undefined]) assert.equal(coversTests({ ...base, coverage_command: cov }), false, cov);
+  assert.equal(coversTests({ test_command: "npm test", coverage_command: "npm test --cov" }), false);
+});

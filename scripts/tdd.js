@@ -146,15 +146,25 @@ function mustFileCommandPass(ctx, entry) {
   }
 }
 
+// ファイルの一覧を、長いときは5個までにして1行で返す。
+function short(files) {
+  return files.slice(0, 5).join("・") + (files.length > 5 ? ` ほか${files.length - 5}個` : "");
+}
+
 // 段階をコミットする。失敗したら、ここで止まる（段階を進める前に呼ぶので、段階も失敗の回数も変わらない）。
-function commit(ctx, message) {
-  for (const args of [["add", "-A"], ["commit", "-q", "--allow-empty", "-m", message]]) {
-    const g = spawnSync("git", args, { cwd: ctx.root, encoding: "utf8" });
+// タスクを始める前からあった未追跡のファイル（人の作業用のものなど）は、コミットに入れない。
+function commit(ctx, message, entry) {
+  const skip = tdd.foreign(ctx.root, entry.foreign);
+  // 名前は標準入力で渡す（数が多くても、Windows の命令の長さの上限に当たらないように）。
+  const paths = [":/", ...skip.map((p) => `:(exclude,literal)${p}`)].join("\0");
+  const add = skip.length ? ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"] : ["add", "-A"];
+  for (const args of [add, ["commit", "-q", "--allow-empty", "-m", message]]) {
+    const g = spawnSync("git", args, { cwd: ctx.root, encoding: "utf8", input: args === add && skip.length ? paths : undefined });
     if (g.status === 0) continue;
     const why = `${g.stdout || ""}${g.stderr || ""}`.trim() || (g.error && g.error.message) || "理由は表示されませんでした";
     fail(`検証は通りましたが、コミットできませんでした（git ${args[0]}）。段階は進めていません。\n${why}\n原因を直してから、同じ命令をもう一度実行してください。コミット前の自動の確認は飛ばせません。直し方が分からないとき（失敗するテストがあるとコミットできない設定など）は、人に聞いてください。`);
   }
-  return `コミットしました: ${message}`;
+  return `コミットしました: ${message}${skip.length ? `\n[ai-dev] 始める前からあった、git に入っていないファイルは、コミットに入れていません: ${short(skip)}` : ""}`;
 }
 
 // タスク id の記録だけを state.json に書く（id がなければ、タスクの一覧をそろえるだけ）。
@@ -241,6 +251,7 @@ function cmdStart(ctx, id) {
   if (ctx.lane) openLane(ctx, task, entry);
   else if (lanes.running(ctx.f).length) fail(`別の作業場所で進めているタスクがあります（${lanes.running(ctx.f).join("・")}）。本体では始められません。全部を合流してから始めるか、node tdd.js status で「追加で並べて始められるタスク」を確かめてください。`);
   entry.base = snap(ctx, task);
+  entry.foreign = tdd.untracked(ctx.root);
   entry.step = "red";
   record(entry, "start");
   claim(ctx, task, entry);
@@ -273,6 +284,8 @@ function openLane(ctx, task, entry) {
   if (why) fail(`${task.id} は並べて始められません。${why}\n本体で、1つずつ進めてください。`);
   const { lane, error } = lanes.open(ctx.home, ctx.lane, task.id);
   if (error) fail(error);
+  const only = Object.keys(tdd.untracked(ctx.home));
+  if (only.length) console.log(`[ai-dev] 本体にある、git に入っていないファイルは、この作業場所にはありません: ${short(only)}`);
   const cmd = mustTestCommand(ctx);
   console.log(`[ai-dev] この作業場所でテストが動くかを確認: ${cmd}`);
   const r = tdd.runCommand(ctx.root, cmd);
@@ -328,7 +341,7 @@ function cmdRed(ctx, args) {
   if (r.code === 0 && waive) {
     // 既存の成果物を調べるだけのタスク。red は免除し、理由を記録に残す。
     mustLintAtRed(ctx, id, entry);
-    const msg = commit(ctx, `red(${id}): ${task.title}（red 免除: ${waive}）`);
+    const msg = commit(ctx, `red(${id}): ${task.title}（red 免除: ${waive}）`, entry);
     entry.tests = now.tests;
     entry.step = "green";
     record(entry, "red-waived", { exit: r.code, tests, reason: waive });
@@ -339,7 +352,7 @@ function cmdRed(ctx, args) {
   const afterBack = [...entry.history].reverse().find((h) => ["start", "red", "red-waived", "back"].includes(h.event));
   if (r.code === 0 && afterBack && afterBack.event === "back") {
     mustLintAtRed(ctx, id, entry);
-    const msg = commit(ctx, `red(${id}): ${task.title}（back 後のテスト修正）`);
+    const msg = commit(ctx, `red(${id}): ${task.title}（back 後のテスト修正）`, entry);
     entry.tests = now.tests;
     entry.step = "green";
     record(entry, "red-after-back", { exit: r.code, tests });
@@ -354,7 +367,7 @@ function cmdRed(ctx, args) {
     fail(`書いたテストが、最初から通ってしまいました。\n  何が起きたか: TDD では、まず「まだ実現していないこと」を確かめるテストを書き、失敗するのを見てから作ります（red）。このテストは今のコードで通るので、何も確かめられていません。\n  どうするか: (1) まだ無い振る舞いを確かめるテストに直す。(2) 既存の成果物を調べるだけのタスクなら、node tdd.js red --waive "理由" で免除する（理由は記録に残ります）。\n${r.tail}`);
   }
   mustLintAtRed(ctx, id, entry);
-  const msg = commit(ctx, `red(${id}): ${task.title}`);
+  const msg = commit(ctx, `red(${id}): ${task.title}`, entry);
   entry.tests = now.tests;
   if (r.files) entry.red_files = r.files;
   entry.step = "green";
@@ -395,11 +408,11 @@ ${l.tail}`);
     }
   }
   mustFileCommandPass(ctx, entry);
-  const msg = commit(ctx, `green(${id}): ${task.title}`);
+  const msg = commit(ctx, `green(${id}): ${task.title}`, entry);
   // 確かめた中身とコミットした中身が同じときだけ、refactor で省けるように印を残す（コミット前の自動整形などで変わったら残さない）。
   const after = snap(ctx, task);
   const same = !tdd.changed(before.src, after.src).length && !tdd.changed(before.tests, after.tests).length;
-  entry.verified = same ? tdd.verifiedMark(ctx.root, ctx.config) : null;
+  entry.verified = same ? tdd.verifiedMark(ctx.root, ctx.config, entry.foreign) : null;
   entry.step = "refactor";
   record(entry, "green", { exit: r.code });
   save(ctx, id);
@@ -411,8 +424,8 @@ ${l.tail}`);
 function cmdRefactor(ctx) {
   const { id, entry, task } = activeOrFail(ctx, "refactor");
   testsUnchanged(ctx, entry, task);
-  if (entry.verified && entry.verified === tdd.verifiedMark(ctx.root, ctx.config)) {
-    const msg = commit(ctx, `refactor(${id}): ${task.title}（変更なし）`);
+  if (entry.verified && entry.verified === tdd.verifiedMark(ctx.root, ctx.config, entry.foreign)) {
+    const msg = commit(ctx, `refactor(${id}): ${task.title}（変更なし）`, entry);
     return finishTask(ctx, id, entry, { exit: 0, unchanged: true }, `[ai-dev] green のあと何も変わっていないので、テストと lint は省きました。\n[ai-dev] ${id} が完了しました。${msg}`);
   }
   const r = runTests(ctx, "refactor を検証（テストが通るはず）");
@@ -431,13 +444,14 @@ function cmdRefactor(ctx) {
       fail(`lint が通りません。直してもう一度検証してください。\n${l.tail}`);
     }
   }
-  const msg = commit(ctx, `refactor(${id}): ${task.title}`);
+  const msg = commit(ctx, `refactor(${id}): ${task.title}`, entry);
   finishTask(ctx, id, entry, { exit: r.code }, `${r.tail}\n[ai-dev] ${id} が完了しました。${msg}`);
 }
 
 // タスクを完了にして記録し、残りのタスクを表示する。
 function finishTask(ctx, id, entry, extra, text) {
   delete entry.verified;
+  delete entry.foreign;
   entry.step = entry.lane ? "join" : "done";
   record(entry, "refactor", extra);
   save(ctx, id);
@@ -464,7 +478,7 @@ function cmdJoin(ctx, id) {
   const here = lanes.git(ctx.home, "branch", "--show-current").out;
   if (here !== lane.target) fail(`本体のブランチが、始めたとき（${lane.target}）と違います（今: ${here || "なし"}）。元のブランチに切りかえてから合流してください。`);
   if (!fs.existsSync(lane.dir) || lanes.git(lane.dir, "branch", "--show-current").out !== lane.branch) fail(`作業場所 ${lane.dir} がないか、ブランチが ${lane.branch} ではありません。${redo}`);
-  const left = [...lanes.dirtyCode(ctx.home).map((p) => `本体: ${p}`), ...lanes.dirtyCode(lane.dir).map((p) => `作業場所: ${p}`)];
+  const left = [...lanes.dirtyCode(ctx.home, { untracked: false }).map((p) => `本体: ${p}`), ...lanes.dirtyCode(lane.dir).map((p) => `作業場所: ${p}`)];
   if (left.length) fail(`コミットしていないコードがあるので、合流できません:\n- ${left.join("\n- ")}`);
   const head = lanes.git(ctx.home, "rev-parse", "HEAD").out;
   if (head !== lane.base) {

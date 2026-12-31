@@ -128,8 +128,9 @@ test("並べない条件: 同じファイル・ファイルが不明・依存待
   assert.match(run(worktree(root, "m"), "start", A).text, /main の上にあります/);
   h.git(root, "switch", "-q", "feature/x");
   put(root, "src/z.txt", "z");
+  h.git(root, "add", "src/z.txt");
   assert.match(run(worktree(root, "d"), "start", A).text, /コミットしていないコード[\s\S]*src\/z\.txt/);
-  fs.unlinkSync(path.join(root, "src/z.txt"));
+  h.git(root, "rm", "-q", "-f", "src/z.txt");
   assert.equal(run(root, "start", A).code, 0);
   assert.match(run(worktree(root, "s"), "start", B).text, /本体で 001-T-01 を進めています/);
 });
@@ -271,6 +272,42 @@ test("本体で2つを同時に始めても、片方だけが始まる", async (
   const codes = await Promise.all([A, B].map((id) => new Promise((res) => spawn(process.execPath, [TDD, "start", id], { cwd: root, env: env(), stdio: "ignore" }).on("close", res))));
   assert.deepEqual([...codes].sort(), [0, 1]);
   assert.equal([A, B].filter((id) => entry(root, id).step === "red").length, 1);
+});
+
+test("本体に git に入っていないファイルがあっても、並べて始めて合流できる。そのファイルは変わらず、コミットにも入らない", () => {
+  const root = project();
+  put(root, "check me.py", "memo");
+  const a = worktree(root, "a");
+  const r = run(a, "start", A);
+  assert.equal(r.code, 0, r.text);
+  assert.match(r.text, /この作業場所にはありません: check me\.py/);
+  finish(a, "a", "001-SPEC-01");
+  const j = run(root, "join", A);
+  assert.equal(j.code, 0, j.text);
+  assert.equal(fs.readFileSync(path.join(root, "check me.py"), "utf8"), "memo");
+  assert.equal(h.git(root, "log", "--all", "--oneline", "--", "check me.py").stdout, "");
+});
+
+test("合流で、本体の git に入っていないファイルを上書きするときは、合流せずに残す", () => {
+  const root = project();
+  const a = worktree(root, "a");
+  assert.equal(run(a, "start", A).code, 0);
+  finish(a, "a", "001-SPEC-01");
+  put(root, "src/a.txt", "人のファイル");
+  const before = head(root);
+  const j = run(root, "join", A);
+  assert.equal(j.code, 1);
+  assert.match(j.text, /本体に合流できませんでした/);
+  assert.equal(fs.readFileSync(path.join(root, "src/a.txt"), "utf8"), "人のファイル");
+  assert.equal(head(root), before);
+  assert.equal(entry(root, A).step, "join");
+});
+
+test("「ファイル.関数」の書き方も、plan のファイルとして重なりを見る", () => {
+  const same = project({ b: "`a.makeThing` に足す" });
+  assert.doesNotMatch(run(same, "status").text, /並べて始められる/);
+  const other = project({ b: "`b.makeThing` を作る" });
+  assert.match(run(other, "status").text, /並べて始められるタスク: 001-T-01・001-T-02/);
 });
 
 test("鍵: 止まったプロセスの鍵は取り直す。同時に数えても抜けない", async () => {

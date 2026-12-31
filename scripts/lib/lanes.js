@@ -21,19 +21,25 @@ function git(dir, ...args) {
 }
 
 // コミットしていない製品コード・テストの一覧（成果物や設定は除く）。
-function dirtyCode(dir) {
-  const r = spawnSync("git", ["status", "--porcelain", "--untracked-files=all", "--no-renames", "-z"], { cwd: dir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+// untracked を false にすると、git に入っていないファイル（人の作業用のものなど）は数えない。合流で上書きになるときは、git が断る。
+function dirtyCode(dir, { untracked = true } = {}) {
+  const r = spawnSync("git", ["status", "--porcelain", `--untracked-files=${untracked ? "all" : "no"}`, "--no-renames", "-z"], { cwd: dir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) return ["（git status が動きません）"];
   return r.stdout.split("\0").filter(Boolean).map((l) => l.slice(3)).filter((p) => !tdd.isIgnored(p));
 }
 
 // タスクが変えるファイルの名前（フォルダは除く）。known: 製品コードのファイルが、plan の「作る・変えるファイル」と照らして分かるか。
 function touched(home, featureId, task) {
-  const names = brief.fileNames(task).map((n) => n.toLowerCase());
   const tests = new Set((task.testFiles || []).map((f) => f.split(/[\\/]/).pop().toLowerCase()));
   const file = path.join(home, "specs", featureId, "plan.md");
   const plan = fs.existsSync(file) ? trace.editBlock(fs.readFileSync(file, "utf8"), "files") || "" : "";
   const planned = new Set((plan.match(/[^\s`|（）()、,]+\.[A-Za-z0-9]+/g) || []).map((f) => f.split(/[\\/]/).pop().toLowerCase()));
+  // `quarters.buildQuarters` のような「ファイル.関数」の書き方は、plan にあるそのファイル（quarters.py）として数える。
+  const stem = (n) => n.replace(/\.[^.]+$/, "");
+  const names = [...new Set(brief.fileNames(task).map((n) => n.toLowerCase()).flatMap((n) => {
+    const same = tests.has(n) || planned.has(n) ? [] : [...planned].filter((p) => stem(p) === stem(n));
+    return same.length ? same : [n];
+  }))];
   return { names, known: tests.size > 0 && names.some((n) => !tests.has(n) && planned.has(n)) };
 }
 
@@ -73,7 +79,7 @@ function open(home, dir, id) {
   if (!head.ok || !target.out) return { error: "本体が、どのブランチの上にもありません。機能のブランチに切りかえてください。" };
   // main への合流は人だけが行う。
   if (/^(main|master)$/.test(target.out)) return { error: `本体が ${target.out} の上にあります。並べて進めるには、機能のブランチに切りかえてください（${target.out} への合流は人が行います）。` };
-  const dirty = dirtyCode(home);
+  const dirty = dirtyCode(home, { untracked: false });
   if (dirty.length) return { error: `本体に、コミットしていないコードがあります。並べて始められません:\n- ${dirty.join("\n- ")}` };
   const st = git(dir, "status", "--porcelain", "--untracked-files=all");
   if (!st.ok || st.out) return { error: `この作業場所に、コミットしていない変更があります。新しい作業場所で始めてください。\n${st.text}` };
