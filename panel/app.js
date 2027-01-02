@@ -1,5 +1,5 @@
 // 管理画面の動き。サーバー（scripts/lib/panel-server.js）から今の状態を受け取り、8つの画面を描く。
-import { h, patch, markdown } from "./dom.js";
+import { h, patch, markdown, inline } from "./dom.js";
 
 const KEY = "ai-dev-key";
 const POLL_MS = 2000;
@@ -527,7 +527,7 @@ function flowPage() {
           cur.extra ? h("div", { css: { "margin-top": "12px" } },
             h("label", { class: "field" }, "名前", h("input", { maxlength: 40, value: cur.title, disabled: !editable, oninput: (e) => change({ title: e.target.value }) })),
             cur.kind === "step" && h("div", { class: "field" }, "担当", h("div", { css: { "margin-top": "6px" } }, chips([["AI", "AI"], ["人", "人"]], cur.who, (w) => editable && change({ who: w }), "担当"))),
-            h("p", { class: "sub", css: { "margin-top": "12px" } }, cur.state === "done" ? "このステップは終わっています。" : cur.who === "人" ? "ここまで来ると、承認待ちの画面に出ます。答えるまで、AIは先へ進めません。" : "AIは、名前に書いた作業を終えるまで、先へ進めません。"),
+            h("p", { class: "sub", css: { "margin-top": "12px" } }, cur.state === "done" ? "このステップは終わっています。" : cur.who === "人" ? "ここまで来ると、承認待ちの画面に出ます。答えるまで、AIは先へ進めません。" : "AIは、名前に書いた作業を終えるまで、先へ進めません。READMEなどの文書を書く作業は、実装の中に置いてください。コードを変える作業は、要望書に書いてください。"),
             editable && h("div", { class: "acts", css: { "margin-top": "14px" } }, btn("前へ", () => move(-1), { icon: "left", disabled: !fits(at - 2) }), btn("後へ", () => move(1), { icon: "right", disabled: !fits(at + 1) }), btn("削除", () => keepFlow(steps.filter((s) => s !== cur), steps[at - 1].id), { icon: "trash", cls: "red" })))
           : h("div", { css: { "margin-top": "8px" } }, h("p", { css: { "font-weight": "700", "font-size": "16px" } }, cur.title), h("p", { class: "sub" }, `${S.data.groups[cur.group]}・${{ step: "作業", approve: "承認", branch: "分岐" }[cur.kind]}・${cur.who}が行う`), h("p", { class: "sub", css: { "margin-top": "8px" } }, fits(at) ? "このステップの後ろに、作業や承認を足せます。" : "この後ろには足せません。"))),
         !x.done && F.dirty && h("label", { class: "glass card", css: { display: "flex", gap: "10px", "align-items": "center" } }, h("input", { type: "checkbox", css: { width: "20px", height: "20px" }, checked: F.forNew, onchange: (e) => ((F.forNew = e.target.checked), draw()) }), h("span", null, "これから作る機能にも、同じステップを入れる"))))];
@@ -552,6 +552,9 @@ function lineChart(points, unit) {
 // 基準の線がある横棒。
 const hbar = (label, v, max, text, { hi, mark } = {}) => h("div", { class: "hb" }, h("span", { css: { "font-weight": hi ? "700" : "500" } }, label), h("span", { class: "track" }, h("i", { css: { width: `${Math.min(100, (v / max) * 100)}%`, background: hi ? "#1f78d1" : "#8dbce8" } }), mark !== undefined && h("u", { css: { left: `${(mark / max) * 100}%` } })), h("b", { class: "num" }, text));
 
+// かかった時間の書き方。1日より短いときは、時間か分で出す。
+const span = (days) => (days >= 1 ? `${Math.round(days * 10) / 10}日` : days * 24 >= 1 ? `${Math.round(days * 24)}時間` : `${Math.max(1, Math.round(days * 1440))}分`);
+
 function dashboard() {
   const d = S.data;
   const active = d.features.filter((f) => !f.done);
@@ -569,7 +572,7 @@ function dashboard() {
       kpi(PAGES[4][2], "カバレッジ", d.coverage ?? "–", d.coverage === null ? "" : "%", d.coverage === null ? "まだ測った記録がありません" : `基準は${d.settings.coverage_min}%`)),
     h("div", { class: "grid3" },
       h("section", { class: "glass card" }, h("h2", null, "完了した機能の合計"), h("p", { class: "sub" }, `${all.length}件のうち${all.filter((i) => i.done).length}件が完了`), lineChart(d.weekly.map((w) => [w.week, w.total]), "件")),
-      h("section", { class: "glass card" }, h("h2", null, "フェーズごとの平均日数"), most ? [h("p", { class: "sub" }, `${days.find((i) => i.days === most).name}がいちばん長い`), h("div", { class: "bars" }, days.map((i) => h("div", { title: `${i.name}: ${i.days === null ? "記録なし" : i.days + "日"}` }, i.days === null ? "–" : `${i.days}日`, h("i", { class: i.days === most ? "hi" : "", css: { height: `${((i.days || 0) / most) * 110}px` } })))), h("div", { class: "labs" }, days.map((i) => h("span", null, i.name)))] : none("工程が1つ終わると、ここに出ます")),
+      h("section", { class: "glass card" }, h("h2", null, "フェーズごとの平均時間"), most ? [h("p", { class: "sub" }, `${days.find((i) => i.days === most).name}がいちばん長い`), h("div", { class: "bars" }, days.map((i) => h("div", { title: `${i.name}: ${i.days === null ? "記録なし" : span(i.days)}` }, i.days === null ? "–" : span(i.days), h("i", { class: i.days === most ? "hi" : "", css: { height: `${((i.days || 0) / most) * 110}px` } })))), h("div", { class: "labs" }, days.map((i) => h("span", null, i.name)))] : none("工程が1つ終わると、ここに出ます")),
       h("section", { class: "glass card" }, h("h2", null, q ? "検索の結果" : "進行中の機能はどこ？"), shown.length ? shown.slice(0, 8).map((f) => h("div", { class: "where", key: f.id }, h("div", null, h("b", null, f.name), " ", h("span", { class: "sub" }, where(f).replace("いま：", "")), seg(f)), btn(f.ask ? "承認へ" : "見る", () => (f.ask || f.todo ? go("approvals", f.id) : go("flow", f.id)), { cls: f.ask ? "blue" : "", "aria-label": `${f.name}の${f.ask ? "承認へ" : "フローを見る"}` }))) : none(q ? "見つかりませんでした" : "進行中の機能はありません"))),
     x ? h("section", { class: "glass card" }, head(`${nameOf(x)} のフロー`, x.goal, btn("フローの画面へ", () => go("flow", x.id), { icon: PAGES[2][2] })), flowChart(x, x.steps, { phase: S.form.phase ?? -1, setPhase: (p) => ((S.form.phase = p), draw()) })) : noFeature()];
 }
@@ -653,7 +656,7 @@ function reviewPage() {
         d.checksDoc && h("details", null, h("summary", { css: { "min-height": "44px", "line-height": "44px", cursor: "pointer", "font-weight": "700", color: "#1767be" } }, "くわしい結果を読む"), h("div", { class: "doc" }, markdown(d.checksDoc)))),
       h("section", { class: "glass card" }, h("h2", null, "機能ごとの指摘の数"), h("p", { class: "sub" }, "レビューで見つかった件数"), reviewed().length ? reviewed().slice(-8).map((f) => hbar(f.name, f.findings, most, `${f.findings}件`, { hi: f.id === x.id })) : none("まだ指摘の記録がありません"))),
     h("section", { class: "glass card" }, head("別のAIの指摘", "実装していないAIが見つけたもの。押すと詳しく出ます", kinds.length > 2 && chips(kinds.map((k) => [k, k]), S.findKind, (k) => ((S.findKind = k), draw()), "重さ")),
-      list.length ? h("div", { class: "scroll" }, h("table", { class: "t stack" }, h("thead", null, h("tr", null, ["ID", "重さ", "指摘", "対象", "原因", "状態"].map((t) => h("th", null, t)))), h("tbody", null, list.map((f) => h("tr", { key: f.id, class: S.form.find === f.id ? "on" : "" }, h("td", { class: "num" }, f.id), h("td", null, h("span", { class: `tag ${{ blocker: "bad", major: "warn" }[f.severity] || "none"}` }, f.severity)), h("td", null, h("button", { type: "button", class: "link", css: { color: "inherit", "text-align": "left", "font-size": "14px" }, "aria-expanded": String(S.form.find === f.id), onclick: () => ((S.form.find = S.form.find === f.id ? null : f.id), draw()) }, f.text || f.id)), h("td", { "data-l": "対象" }, f.ref || "–"), h("td", { "data-l": "原因" }, f.cause || "–"), h("td", { "data-l": "状態" }, h("b", null, f.open ? "未解決" : "解決済み"))))))) : none("指摘はありません"),
+      list.length ? h("div", { class: "scroll" }, h("table", { class: "t stack" }, h("thead", null, h("tr", null, ["ID", "重さ", "指摘", "対象", "原因", "状態"].map((t) => h("th", null, t)))), h("tbody", null, list.map((f) => h("tr", { key: f.id, class: S.form.find === f.id ? "on" : "" }, h("td", { class: "num nb" }, f.id), h("td", null, h("span", { class: `tag ${{ blocker: "bad", major: "warn" }[f.severity] || "none"}` }, f.severity)), h("td", null, h("button", { type: "button", class: "link", css: { color: "inherit", "text-align": "left", "font-size": "14px" }, "aria-expanded": String(S.form.find === f.id), onclick: () => ((S.form.find = S.form.find === f.id ? null : f.id), draw()) }, h("span", null, inline(f.text || f.id)))), h("td", { "data-l": "対象" }, f.ref || "–"), h("td", { class: "nb", "data-l": "原因" }, f.cause || "–"), h("td", { class: "nb", "data-l": "状態" }, h("b", null, f.open ? "未解決" : "解決済み"))))))) : none("指摘はありません"),
       list.filter((f) => f.id === S.form.find).map((f) => h("div", { class: "inset", css: { padding: "14px 18px", "margin-top": "12px" } }, [["場所", f.place], ["状態", f.state]].map(([t, v]) => h("div", { class: "li" }, h("span", { class: "a" }, t), h("span", { class: "b" }, v || "–"))))))];
 }
 // ---- テスト結果
@@ -679,7 +682,7 @@ function testsPage() {
       !d ? none("読み込んでいます…") : acs.length ? h("div", { class: "scroll" }, h("table", { class: "t stack" }, h("thead", null, h("tr", null, ["決まり", "できること", "確かめ方", "テスト", "結果"].map((i) => h("th", null, i)))), h("tbody", null, acs.map((a) => {
         const has = a.tests && a.tests.length;
         const [txt, cls] = a.manual ? (a.result === "pass" ? ["合格", ""] : a.result === "fail" ? ["不合格", "bad"] : ["受け入れで見る", "none"]) : !has ? ["これから作る", "none"] : fresh ? ["合格", ""] : ["テストあり", "ai"];
-        return h("tr", { key: a.id }, h("td", { class: "num" }, a.id), h("td", null, h("b", null, a.text)), h("td", { "data-l": "確かめ方" }, a.manual ? "人が確かめる" : "自動テスト"), h("td", { "data-l": "テスト" }, has ? a.tests.join("、") : "–"), h("td", null, h("span", { class: `tag ${cls}` }, txt)));
+        return h("tr", { key: a.id }, h("td", { class: "num nb" }, a.id), h("td", null, h("b", null, inline(a.text))), h("td", { class: "nb", "data-l": "確かめ方" }, a.manual ? "人が確かめる" : "自動テスト"), h("td", { "data-l": "テスト" }, has ? a.tests.join("、") : "–"), h("td", null, h("span", { class: `tag ${cls}` }, txt)));
       })))) : none(q ? "見つかりませんでした" : x.hasDocs ? "まだ決まり（AC）がありません。要件ができると、ここに出ます。" : "この機能の文書は、今のブランチにありません。"))];
 }
 
@@ -705,7 +708,7 @@ function logPage() {
       h("section", { class: "glass card", css: { flex: "2 1 420px" } }, head("日ごとの記録の数", "棒を押すと、その日だけ出ます", h("span", { class: "sub" }, "赤は、柵が止めた分")), h("div", { class: "bars" }, byDay.map((x) => h("button", { type: "button", "aria-pressed": String(L.day === dayOf(x.d)), "aria-label": `${x.d.getMonth() + 1}月${x.d.getDate()}日 ${x.all}件、柵が止めた ${x.fence}件`, onclick: () => ((L.day = L.day === dayOf(x.d) ? "" : dayOf(x.d)), draw()) }, x.all, x.fence > 0 && h("i", { class: "red", css: { height: `${Math.max(3, (x.fence / most) * 110)}px` } }), h("i", { css: { height: `${((x.all - x.fence) / most) * 110}px`, "border-radius": x.fence ? "0" : "4px 4px 0 0" } })))), h("div", { class: "labs" }, byDay.map((x) => h("span", null, `${x.d.getMonth() + 1}/${x.d.getDate()}`)))),
       h("section", { class: "glass card", css: { flex: "1 1 280px" } }, h("h2", null, "柵が止めたもの"), h("p", { class: "sub" }, `この7日間で${Object.values(fences).reduce((a, b) => a + b, 0)}件`), top5.length ? top5.map(([t, n]) => h("div", { class: "li" }, h("span", { class: "b" }, t), h("b", null, `${n}件`))) : none("止めた操作はありません"))),
     h("section", { class: "glass card" }, head(`記録 ${list.length}件`, L.day && `${L.day.slice(5).replace("-", "/")} だけ`, chips(["すべて", "人", "AI", "機械", "柵"].map((w) => [w, w === "柵" ? "柵が止めた" : w]), L.who, (w) => ((L.who = w), draw()), "だれ"), search("操作を検索", L.q, (v) => ((L.q = v), draw()))),
-      list.length ? h("div", { class: "scroll" }, h("table", { class: "t stack" }, h("thead", null, h("tr", null, ["時刻", "だれ", "したこと", "機能"].map((t) => h("th", null, t)))), h("tbody", null, list.slice(0, 200).map((e) => h("tr", null, h("td", { class: "num" }, when(e.at)), h("td", null, h("span", { css: { display: "flex", gap: "6px", "align-items": "center", "white-space": "nowrap" } }, ic(e.who, 15), e.who)), h("td", null, h("b", null, e.text), e.kind === "fence" && [" ", h("span", { class: "tag bad" }, "柵が止めた")], e.detail && h("span", { class: "sub", css: { display: "block" } }, e.detail)), h("td", null, e.feature ? nameOf(feature(e.feature) || { num: "—", name: e.feature }) : "")))))) : none("記録はありません"), list.length > 200 && h("p", { class: "sub" }, "新しい200件を出しています")),
+      list.length ? h("div", { class: "scroll" }, h("table", { class: "t stack" }, h("thead", null, h("tr", null, ["時刻", "だれ", "したこと", "機能"].map((t) => h("th", null, t)))), h("tbody", null, list.slice(0, 200).map((e) => h("tr", null, h("td", { class: "num nb" }, when(e.at)), h("td", null, h("span", { css: { display: "flex", gap: "6px", "align-items": "center", "white-space": "nowrap" } }, ic(e.who, 15), e.who)), h("td", null, h("b", null, e.text), e.kind === "fence" && [" ", h("span", { class: "tag bad" }, "柵が止めた")], e.detail && h("span", { class: "sub", css: { display: "block" } }, e.detail)), h("td", { class: "nb" }, e.feature ? nameOf(feature(e.feature) || { num: "—", name: e.feature }) : "")))))) : none("記録はありません"), list.length > 200 && h("p", { class: "sub" }, "新しい200件を出しています")),
     h("p", { class: "sub" }, "柵が止めた記録には、コマンドの中身を残しません（秘密の文字が入っていることがあるため）。")];
 }
 
@@ -767,6 +770,18 @@ function draw() {
     h("nav", { class: "menu glass", "aria-label": "メニュー" }, h("div", { class: "brand" }, h("span", { class: "logo blue" }, ic(PAGES[2][2], 22)), h("span", null, S.data.app, h("small", null, "ai-dev で作っているアプリ"))), PAGES.map(([p, t, i]) => h("a", { href: `#/${p}`, "aria-current": p === S.page ? "page" : null }, ic(i, 20), h("span", null, t), p === "approvals" && n > 0 && h("b", { "aria-label": `${n}件` }, n)))),
     h("main", { key: S.page }, S.lost && h("div", { class: "warnbox", role: "alert" }, "管理画面のサーバーにつながりません。起動したターミナルが開いているか、確かめてください。"), SCREENS[S.page]())),
     h("div", { "aria-live": "polite" }, S.toast && h("div", { class: `toast ${S.toast.bad ? "bad" : ""}` }, S.toast.text))));
+  showNode();
+}
+
+// フローの図で、選んだステップ（なければ今いるステップ）が隠れていたら、見える所まで横に送る。人が自分で送ったあとは、ステップが変わるまで動かさない。
+let shown = "";
+function showNode() {
+  const box = document.querySelector(".flow");
+  const node = box && (box.querySelector(".node[aria-pressed=true]") || box.querySelector(".node.now"));
+  const key = node ? `${S.page}/${S.sel}/${node.title}/${node.offsetLeft}` : "";
+  if (key === shown) return;
+  shown = key;
+  if (node && (node.offsetLeft < box.scrollLeft || node.offsetLeft + node.offsetWidth > box.scrollLeft + box.clientWidth)) box.scrollLeft = node.offsetLeft - (box.clientWidth - node.offsetWidth) / 2;
 }
 
 // リンクの鍵を受け取ってから、画面を始める。

@@ -14,6 +14,7 @@ const features = require("../lib/features");
 const gate = require("../lib/gate");
 const fenceLog = require("../lib/fence-log");
 const asks = require("../lib/asks");
+const flow = require("../lib/flow");
 
 const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
 const REWIND_MARK = /\[rewind:(\d{3})\]/;
@@ -191,6 +192,8 @@ function checkTddEdit(root, abs) {
   }
   if (!f.tdd) deny("TDD の記録がありません。state.js start で実装の工程を始め直してください。");
   const id = tdd.activeTask(f, lane);
+  // 人がフローに AI の作業を足しているときは、タスクの合間に文書を書ける。
+  if (!id && flow.allowsDoc(f, rel)) return;
   if (!id) deny("実装の工程では、タスクを始めてからコードを書きます。node tdd.js status で着手できるタスクを確かめ、node tdd.js start <タスクID> で始めてください。");
   if (f.tdd[id].stuck) deny(`${id} は3回続けて失敗したので止まっています。[retry:${c.featureNumber(featureId)}] の質問で、人に聞いてください。`);
   const step = f.tdd[id].step;

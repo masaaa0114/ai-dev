@@ -77,7 +77,7 @@ export function patch(root, v) {
 }
 
 // 文の中の `命令` と **強調** を形にする。
-function inline(text) {
+export function inline(text) {
   return text.split(/(`[^`]+`|\*\*[^*]+\*\*|<br\s*\/?>)/).filter(Boolean).map((t) => (/^<br/.test(t) ? h("br") : t[0] === "`" && t.length > 2 ? h("code", null, t.slice(1, -1)) : t.startsWith("**") && t.length > 4 ? h("b", null, t.slice(2, -2)) : t));
 }
 
@@ -107,7 +107,7 @@ export function markdown(text) {
       const items = [];
       for (; i < lines.length && (m = lines[i].match(/^(\s*)([-*・]|\d+[.)])\s+(.*)/)); i++) {
         const box = m[3].match(/^\[([ xX])\]\s*(.*)/);
-        items.push(h("li", { css: { "margin-left": `${Math.min(6, m[1].length) * 8}px` } }, /\d/.test(m[2]) ? m[2] + " " : "", box ? (box[1] === " " ? "☐ " : "☑ ") : "", inline(box ? box[2] : m[3])));
+        items.push(h("li", { css: { "margin-left": `${Math.min(6, m[1].length) * 8}px`, "list-style": box || /\d/.test(m[2]) ? "none" : "" } }, /\d/.test(m[2]) ? m[2] + " " : "", box ? (box[1] === " " ? "☐ " : "☑ ") : "", inline(box ? box[2] : m[3])));
       }
       out.push(h("ul", null, items));
     } else if (/^\s*>/.test(l)) {

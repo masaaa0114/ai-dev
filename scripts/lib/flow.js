@@ -59,11 +59,13 @@ function isDone(f, id) {
   return !!(f.flow_done && f.flow_done[id]);
 }
 
-// 足したステップを after の後ろに置いたとき、どの工程を終える前に済ませるか（次にある、もとからのステップの工程）。置けない場所なら null。
+// 足したステップを after の後ろに置いたとき、どの工程を終える前に済ませるか。置けない場所なら null。
+// 承認の後ろなら、承認した時点で工程が進むので、次の工程。ほかは、その工程の中（実装の最後に足した作業を、ファイルを書けないレビューに回さないように）。
 function gatePhase(after) {
   const i = BASE.findIndex((b) => b.id === after);
   // 受け入れの承認のあとは、ai-dev が止められる所がない。
-  return i >= 0 && i < BASE.findIndex((b) => b.id === "f2") ? BASE[i + 1].phase : null;
+  if (i < 0 || i >= BASE.findIndex((b) => b.id === "f2")) return null;
+  return BASE[BASE[i].kind === "approve" ? i + 1 : i].phase;
 }
 
 // もとからのステップの間に、足したステップをはさんだ並び。
@@ -83,6 +85,14 @@ function blocker(f, phase) {
   if (!left.length) return null;
   const how = (x) => (x.who === "人" ? `人に確かめる（画面が開いていれば state.js ask step ${x.id}、なければ [step:<番号>:${x.id}] の質問）` : `終わったら state.js step ${x.id} --note "やったこと"`);
   return `人がフローに足したステップが、まだ終わっていません。\n- ${left.map((x) => `${x.id}「${x.title}」（${x.who}）: ${how(x)}`).join("\n- ")}`;
+}
+
+// 人が足した AI の作業のために、rel を書いてよいか。実装の工程で、文書（.md）だけ。AI への指示のファイルは書けない。
+function allowsDoc(f, rel) {
+  const r = rel.replace(/\\/g, "/").toLowerCase();
+  if (f.phase !== "implement" || f.status !== "in_progress") return false;
+  if (!r.endsWith(".md") || /(^|\/)(\.[^/]+\/|(claude|agents|gemini|skill)(\.local)?\.md$)/.test(r)) return false;
+  return pending(f, "implement").some((x) => x.who === "AI");
 }
 
 // 足したステップを、終わったものとして記録する。
@@ -120,4 +130,4 @@ function validate(list, f) {
   return out;
 }
 
-module.exports = { GROUPS, BASE, groupOf, extras, isDone, gatePhase, order, pending, blocker, finish, reopen, validate };
+module.exports = { GROUPS, BASE, groupOf, extras, isDone, gatePhase, order, pending, blocker, allowsDoc, finish, reopen, validate };
