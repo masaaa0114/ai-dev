@@ -308,3 +308,4 @@ PATH.md   state.json から自動生成
 - 2026-12-30: 「やること」の `quarters.buildQuarters` のような書き方を、plan の `quarters.py` として読む。`test_file_command`・`coverage_runs_tests` の項目がない古い設定でも、単純な pytest なら同じ省き方をする。準備で pytest-xdist を見つけたら `-n auto` を付ける。
 - 2027-01-02: 管理画面を追加（`scripts/panel.js`、`state.js ask`・`step`、`[step:NNN:ID]`、フローに足すステップ、柵が止めた操作の記録）。承認の確認と記録を `lib/gate.js`・`lib/decide.js` に分け、フックと画面で同じものを使う。
 - 2027-01-02: 実際の Claude Code で要望から受け入れまで通し、見つかった不具合を直した（実装の最後に足した AI の作業がレビューで行き止まりになる、長い説明文で画面の並びが崩れる、フローの「いまここ」が隠れる、ほか表示）。
+- 2027-01-02: 画面のある機能も、UI設計を含めて受け入れまで通した。UI設計の間の札と案内、レビュー・受け入れでの「修正」と「差し戻し」の違いを、画面に出すようにした。

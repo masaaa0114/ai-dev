@@ -308,7 +308,7 @@ function docs(a) {
 function checkItem(a, x) {
   const note = S.form.notes[x.id] ?? "";
   const set = (result, reason) => send("/api/verify", { key: a.key, item: x.id, result, reason }).then((ok) => ok && (delete S.form.notes[x.id], draw()));
-  return h("div", { class: "li", key: x.id }, h("span", { class: "a num" }, x.id), h("span", { class: "b" }, h("b", null, x.text), x.sub && h("span", { class: "sub", css: { display: "block" } }, x.sub), x.result === "fail" && x.note && h("span", { css: { display: "block" } }, `違うところ：${x.note}`)),
+  return h("div", { class: "li", key: x.id }, h("span", { class: "a num" }, x.id), h("span", { class: "b" }, h("b", null, inline(x.text)), x.sub && h("span", { class: "sub", css: { display: "block" } }, inline(x.sub)), x.result === "fail" && x.note && h("span", { css: { display: "block" } }, `違うところ：${x.note}`)),
     h("button", { type: "button", class: "tog", "aria-pressed": String(x.result === "pass"), "aria-label": `${x.id} を合格にする`, disabled: S.busy, onclick: () => set("pass") }, "合格"),
     h("button", { type: "button", class: "tog ng", "aria-pressed": String(x.result === "fail"), "aria-label": `${x.id} を不合格にする`, disabled: S.busy, onclick: () => ((S.form.notes[x.id] = note || x.note || " "), draw()) }, "不合格"),
     x.id in S.form.notes && h("div", { css: { flex: "1 1 100%", display: "flex", gap: "8px", "align-items": "center" } }, h("input", { class: "in", css: { margin: "0" }, "aria-label": `${x.id} の違うところ`, placeholder: "何が違いましたか？", value: note.trimStart(), oninput: (e) => ((S.form.notes[x.id] = e.target.value), draw()) }), btn("記録", () => set("fail", note), { disabled: S.busy || !note.trim() })));
@@ -324,17 +324,19 @@ function askCard(a) {
   const why = h("label", { class: "field" }, (reasons[S.form.mode] || ["AIに伝えること（なくてもよい）"])[0], h("textarea", { rows: 3, maxlength: 2000, value: S.form.why || "", oninput: (e) => ((S.form.why = e.target.value), draw()) }));
   const toPick = h("div", null, h("b", { class: "sub" }, "どこまで戻しますか？"), h("div", { css: { display: "flex", "flex-wrap": "wrap", gap: "8px", "margin-top": "6px" } }, a.rewind.map((t) => h("button", { type: "button", class: "tog", "aria-pressed": String(S.form.to === t.v), onclick: () => ((S.form.to = t.v), draw()) }, t.t))));
   const needTo = a.rewind.length && (a.kind === "rewind" || S.form.mode === "reject");
+  // レビューと受け入れでは、AI はコードを直せない。「修正」を選んで二度手間にならないように、違いを先に見せる。
+  const tip = ["review", "acceptance"].includes(a.kind) && h("p", { class: "sub", css: { "margin-top": "4px" } }, "コードや画面を直してほしいときは「差し戻し」を選びます。「修正」で直せるのは、この工程の文書だけです。");
   let acts;
   if (a.kind === "rewind") acts = h("div", null, toPick, why, h("div", { class: "acts", css: { "margin-top": "10px" } }, btn("ここからやり直す", () => reply("rewind"), { cls: "blue big", disabled: S.busy || !S.form.to })));
   else if (a.kind === "retry") acts = h("div", null, why, h("div", { class: "acts", css: { "margin-top": "10px" } }, btn("続ける", () => reply("continue"), { cls: "blue big", disabled: S.busy }), btn("一時中断", () => reply("pause"), { cls: "big", disabled: S.busy })));
   else if (S.form.mode) {
     const step = S.form.mode === "revise-step";
-    acts = h("div", null, needTo ? toPick : null, why, h("div", { class: "acts", css: { "margin-top": "10px" } }, btn(reasons[S.form.mode][1], () => reply(step ? "revise" : S.form.mode), { cls: "blue", disabled: S.busy || !(S.form.why || "").trim() || (needTo && !S.form.to) }), btn("やめる", () => edit(null))));
+    acts = h("div", null, needTo ? toPick : null, why, S.form.mode === "revise" && tip, h("div", { class: "acts", css: { "margin-top": "10px" } }, btn(reasons[S.form.mode][1], () => reply(step ? "revise" : S.form.mode), { cls: "blue", disabled: S.busy || !(S.form.why || "").trim() || (needTo && !S.form.to) }), btn("やめる", () => edit(null))));
   } else if (a.kind === "step") acts = h("div", { class: "acts" }, btn("終わった", () => reply("done"), { cls: "blue big", disabled: S.busy }), btn("まだ（伝える）", () => edit("revise-step"), { cls: "big", icon: "pen", disabled: S.busy }));
   else {
     const stop = !!a.blocker || left > 0;
     acts = h("div", null, h("div", { class: "acts" }, btn("承認", () => reply("approve"), { cls: "blue big", disabled: S.busy || stop }), a.n && btn("修正", () => edit("revise"), { cls: "big", icon: "pen", disabled: S.busy }), a.n && btn("差し戻し", () => edit("reject"), { cls: "big", icon: "back", disabled: S.busy }), a.n && btn("一時中断", () => reply("pause"), { cls: "big", disabled: S.busy })),
-      h("p", { class: "sub", css: { "margin-top": "8px" } }, left ? `あと${left}つ確かめると、承認できます` : a.items.length && open ? `あと${open}つ「合格」にすると、承認できます` : a.blocker ? "上の問題がなくなると、承認できます" : next));
+      h("p", { class: "sub", css: { "margin-top": "8px" } }, left ? `あと${left}つ確かめると、承認できます` : a.items.length && open ? `あと${open}つ「合格」にすると、承認できます` : a.blocker ? "上の問題がなくなると、承認できます" : next), tip);
   }
   return h("section", { class: "askbox glass", "aria-label": "承認", key: a.key + a.n },
     h("div", { class: "head", css: { margin: "0" } }, h("h2", null, q), a.points.length > 0 && h("span", { class: "tag warn wrap" }, `高リスク：${a.risk.reasons.join("、")}`)),
@@ -359,6 +361,7 @@ function idle(x) {
   const t = x.todo ? ["この機能は、まだ始まっていません", x.item.deps.some((d) => !(S.data.ledger.items.find((i) => i.slug === d) || {}).id || !feature(S.data.ledger.items.find((i) => i.slug === d).id).done) ? `先に要る機能：${x.item.deps.join("、")}` : "Claude Code で /ai-dev:dev と入れると始められます。"]
     : x.done ? ["この機能は完了しています", "上のフェーズを押すと、通った流れを見られます。"]
     : x.status === "paused" ? ["一時中断しています", `続けるときは、Claude Code で /ai-dev:dev と入れます。${x.note && x.note.next.length ? `次にやること：${x.note.next.join("、")}` : ""}`]
+    : (x.steps.find((s) => s.state === "now") || {}).id === "b3" ? ["画面の案を決めているところです", "どの案にするかと直したい所は、Claude Code の画面で聞かれます。決まったモックの承認は、ここに出ます。"]
     : ["いまは、答えることはありません", x.nowWho === "人" ? `次は人の番です（${x.nowTitle}）。Claude Code の画面を見てください。` : `次は「${x.nowTitle}」です。${x.tasks.all ? `タスクは ${x.tasks.done}/${x.tasks.all} 完了。` : ""}承認が要るところまで進むと、ここに出ます。`];
   return h("section", { class: "askbox glass", "aria-label": "承認", key: "idle" }, h("div", { class: "idle" }, h("h2", null, t[0]), h("p", null, t[1]), next && btn(`次の承認待ちへ：${nf ? nf.name : "機能台帳"}`, () => go("approvals", next.key), { cls: "blue", icon: PAGES[3][2] })));
 }

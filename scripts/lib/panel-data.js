@@ -113,7 +113,8 @@ function featureSummary(root, state, id) {
     phase: f.phase,
     phaseLabel: c.PHASE_LABELS[f.phase],
     group: f.status === "done" ? flow.GROUPS.length : flow.groupOf(f.phase),
-    status: f.status,
+    // UI設計の間は、仕様の工程がまだ始まっていなくても、UI設計の状態を見せる
+    status: f.status !== "done" && c.uiPending(f) ? f.ui.status : f.status,
     done: f.status === "done",
     doneAt: doneAt(f),
     ask: ask ? { kind: ask.kind, target: ask.target, at: ask.at } : null,
