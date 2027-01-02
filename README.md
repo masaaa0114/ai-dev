@@ -143,4 +143,4 @@ GitHub では、PR と `main` への push のたびに、同じテストが Wind
 | [docs/dev-process.md](docs/dev-process.md) | 開発の原則と目標の設計（開発の作法、人と AI の役割分担、ハーネス） |
 | [hooks/README.md](hooks/README.md) | フックの役目と、柵の限界 |
 | [docs/test-spec.md](docs/test-spec.md)・[docs/test-cases.md](docs/test-cases.md) | テストの仕様とケース |
-| [docs/mockups/main-screen.html](docs/mockups/main-screen.html) | 管理画面（メイン画面）のモック（ブラウザで開く。表示は見本のデータで、プラグインの機能ではない） |
+| [docs/mockups/main-screen.html](docs/mockups/main-screen.html) | 管理画面のモック8画面の入口（ブラウザで開き、左のメニューで切り替える。同じフォルダの `mock.js` も要る。表示は見本のデータで、プラグインの機能ではない） |
