@@ -376,3 +376,12 @@ test("実装の最後に足した AI の作業では、文書だけを書ける�
   assert.equal(denied("README.md"), true, "レビュー中は書けない");
   assert.deepEqual(["a1", "a2", "b1", "b5", "c4", "c5", "d4", "e3", "e4", "f1", "f2"].map(flow.gatePhase), ["request", "requirements", "requirements", "plan", "tasks", "tasks", "implement", "review", "acceptance", "acceptance", null]);
 });
+
+test("UI設計の間は、仕様がまだ始まっていなくても、UI設計の状態を出す", () => {
+  const root = L.lightProject();
+  const status = (ui) => {
+    L.edit(root, (f) => Object.assign(f, { phase: "spec", status: "not_started", ui }));
+    return data.overview(root).features.find((x) => x.id === ID).status;
+  };
+  assert.deepEqual([undefined, { status: "in_progress" }, { status: "paused" }, { status: "approved" }].map(status), ["not_started", "in_progress", "paused", "not_started"]);
+});
