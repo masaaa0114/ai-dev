@@ -5,20 +5,20 @@
 const fs = require("fs");
 const path = require("path");
 const c = require("../lib/common");
-const { render, checkLock, toLf } = require("../lib/lock");
-const trace = require("../lib/trace");
+const { toLf } = require("../lib/lock");
 const tdd = require("../lib/tdd");
-const review = require("../lib/review");
-const verdict = require("../lib/verdict");
-const { checkRequestDoc } = require("../lib/request-check");
-const { questionErrors, projectPath } = require("../lib/questions");
-const { readInput, deny, askHuman, logError } = require("../lib/hookio");
+const { projectPath } = require("../lib/questions");
+const { readInput, deny, setOnDeny, askHuman, logError } = require("../lib/hookio");
 const fences = require("../lib/fences");
 const features = require("../lib/features");
+const gate = require("../lib/gate");
+const fenceLog = require("../lib/fence-log");
+const asks = require("../lib/asks");
 
 const APPROVE_MARK = /\[approve:(\d{3}):([a-z]+)\]/;
 const REWIND_MARK = /\[rewind:(\d{3})\]/;
 const RETRY_MARK = /\[retry:(\d{3})\]/;
+const STEP_MARK = /\[step:(\d{3}):(x\d+)\]/;
 const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 
 // フックの入口。どのプロジェクトでも効く柵を通したあと、ツールの種類ごとに承認の質問・コマンド・ファイルの編集を確かめる。
@@ -32,6 +32,7 @@ async function main() {
     root = c.findProjectRoot(input.cwd);
     // 実体のパスで比べる（シンボリックリンクや Windows の短い名前で、場所の判定がずれないように）。
     if (root) root = c.realPath(root);
+    if (root) setOnDeny((reason) => fenceLog.add(root, input, reason));
     const projectDir = root || c.realPath(process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
     const reason = fences.check(input, projectDir);
     if (reason) deny(reason);
@@ -68,112 +69,30 @@ function failClosed(root, err) {
 
 // 承認の質問: 答えが先に埋まっていたら偽造とみなす。質問してよい状態かも確かめる。
 function checkApprovalQuestion(root, input, ti) {
-  const rewinds = (ti.questions || []).filter((q) => REWIND_MARK.test(q.question || ""));
-  const marked = (ti.questions || []).filter((q) => APPROVE_MARK.test(q.question || ""));
-  const retries = (ti.questions || []).filter((q) => RETRY_MARK.test(q.question || ""));
-  if (rewinds.length + marked.length + retries.length === 0) return;
+  const marks = [APPROVE_MARK, REWIND_MARK, RETRY_MARK, STEP_MARK];
+  const asked = (ti.questions || []).filter((q) => marks.some((re) => re.test(q.question || "")));
+  if (asked.length === 0) return;
   if (ti.answers && Object.keys(ti.answers).length > 0) {
     deny("承認の質問に、答え（answers）が最初から入っています。answers は空のまま、人に選んでもらってください。");
   }
   if (input.agent_id) deny("承認の質問を出せるのは /dev（メインのセッション）だけです。");
   const state = c.loadState(root);
-  // 戻り先の質問: レビュー・受け入れから差し戻した直後のときだけ出せる。
-  for (const q of rewinds) {
-    const num = q.question.match(REWIND_MARK)[1];
-    const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
-    const f = id && state.features[id];
-    if (!f) deny(`機能 ${num} は state.json にありません。`);
-    if (!f.rewind_pending) deny(`${id} は、レビュー・受け入れからの差し戻しの直後ではないので、戻り先は聞けません。`);
+  const byNum = (num) => Object.keys(state.features).find((k) => k.startsWith(num + "-"));
+  for (const q of asked) {
+    const [ap, rw, , st] = marks.map((re) => (q.question || "").match(re));
+    let why = null;
+    if (rw) why = byNum(rw[1]) ? gate.rewindBlocker(state, byNum(rw[1])) : `機能 ${rw[1]} は state.json にありません。`;
+    else if (st) why = byNum(st[1]) ? gate.stepBlocker(state, byNum(st[1]), st[2]) : `機能 ${st[1]} は state.json にありません。`;
+    else if (ap && features.isMark(ap[1], ap[2])) why = gate.featureListBlocker(root);
+    else if (ap) why = byNum(ap[1]) ? gate.approvalBlocker(root, state, byNum(ap[1]), ap[2]) : `機能 ${ap[1]} は state.json にありません。`;
+    if (why) deny(why);
   }
-  for (const q of marked) {
-    const [, num, phase] = q.question.match(APPROVE_MARK);
-    if (features.isMark(num, phase)) {
-      checkFeatureListApproval(root);
-      continue;
-    }
-    const id = Object.keys(state.features).find((k) => k.startsWith(num + "-"));
-    const f = id && state.features[id];
-    if (!f) deny(`機能 ${num} は state.json にありません。`);
-    // 差し戻しの直後は、戻り先を決めるまで承認を求めない（実装の「承認」で差し戻しを飛ばせないように）。
-    if (f.rewind_pending) deny(`${id} は差し戻しの直後です。先に戻り先を人に聞いてください（[rewind:${num}] の質問）。`);
-    if (phase === "ui" || phase === "design") {
-      checkUiApproval(root, id, f);
-      continue;
-    }
-    if (c.uiPending(f)) {
-      deny(`UI設計が未承認です（状態: ${c.UI_LABELS[f.ui.status]}）。先に UI設計の流れを承認してください。`);
-    }
-    if (f.phase !== phase || f.status !== "in_progress") {
-      deny(`${id} の今の工程は ${f.phase}（${c.statusLabel(f.status)}）です。${phase} の承認は求められません。`);
-    }
-    // 後で確かめる: 承認の直前に、成果物の LOCK の範囲をもう一度比べる（Bash で書き換えられた場合への対策）。
-    const file = c.PHASE_FILES[phase];
-    if (phase === "spec" && !f.approved.includes("requirements")) {
-      const req = path.join(root, "specs", id, "requirements.md");
-      const r = fs.existsSync(req) ? lockResult(root, id, "requirements.md", fs.readFileSync(req, "utf8")) : { ok: true };
-      if (!r.ok) deny(`specs/${id}/requirements.md: ${r.reason}`);
-    }
-    if (file) {
-      const doc = path.join(root, "specs", id, file);
-      if (!fs.existsSync(doc)) deny(`成果物 specs/${id}/${file} がありません。`);
-      const r = lockResult(root, id, file, fs.readFileSync(doc, "utf8"));
-      if (!r.ok) deny(`specs/${id}/${file}: ${r.reason}`);
-    }
-    // 要望書: 空の欄や、あいまいな言葉・未決の言葉が残っていたら、承認を求められない（AI が補ったり仮定したりして進めないように）。
-    if (phase === "request") {
-      const r = checkRequestDoc(root, fs.readFileSync(path.join(root, "specs", id, file), "utf8"));
-      if (!r.ok) deny(`要望書に、先へ進む前に人に確かめることが ${r.errors.length}件あります（state.js request-check で確かめられます）。\n- ${r.errors.join("\n- ")}`);
-    }
-    // トレース: 漏れ・リンク切れ・ID の重複などがあれば、承認を求められない（警告は止めない）。
-    const t = trace.traceFeature(root, id, phase);
-    if (t && t.errors.length) {
-      deny(`トレースに問題が ${t.errors.length}件あります。直してから承認を求めてください（state.js trace で確かめられます）。\n- ${t.errors.join("\n- ")}`);
-    }
-    // 高リスクの実装計画: 別の AI の確認（plan-verdict.md）が、確認役の書いたもので、今の plan.md に対して合格していなければ、承認を求められない。
-    if (phase === "plan") {
-      const why = verdict.planBlocker(root, id, f);
-      if (why) deny(why);
-    }
-    // review: 機械チェックの問題や未解決の blocker があっても質問は出せる（「差し戻し」を選べるように）。「承認」だけは post-tool.js が記録しない。
-    if (phase === "acceptance") {
-      if (!fs.existsSync(path.join(root, "specs", id, "acceptance.md"))) deny("acceptance.md がありません。state.js start で受け入れの工程を始め直してください。");
-    }
-    // 実装: すべてのタスクが red → green → refactor を終えていなければ、承認を求められない。
-    // 未完了のタスクがあっても質問は出せる（「差し戻し」「一時中断」を選べるように）。「承認」だけは post-tool.js が記録しない。
-    if (phase === "implement" && (!f.tdd || Object.keys(f.tdd).length === 0)) {
-      deny("TDD の記録がありません。state.js start で実装の工程を始め直してください。");
-    }
-  }
-}
-
-// 機能台帳の承認の質問: 台帳があり、一覧に問題がないときだけ出せる。
-function checkFeatureListApproval(root) {
-  const text = features.read(root);
-  if (!text) deny(`機能台帳（${features.REL}）がありません。state.js features start で作ってください。`);
-  const { errors } = features.check(root, text);
-  if (errors.length) deny(`機能台帳に、直すところが ${errors.length}件あります（state.js features で確かめられます）。\n- ${errors.join("\n- ")}`);
-}
-
-// UI設計の承認の質問: UI設計の流れが作業中で、成果物とトレースに問題がないときだけ出せる。
-function checkUiApproval(root, id, f) {
-  if (!f.ui || f.ui.status !== "in_progress") {
-    deny("UI設計の流れが作業中ではないため、承認は求められません（state.js ui start）。");
-  }
-  const name = c.featureFile(root, id, "ui.md");
-  const doc = path.join(root, "specs", id, name);
-  if (!fs.existsSync(doc)) deny(`成果物 specs/${id}/${name} がありません。`);
-  const r = lockResult(root, id, name, fs.readFileSync(doc, "utf8"));
-  if (!r.ok) deny(`specs/${id}/${name}: ${r.reason}`);
-  const asked = questionErrors(root, fs.readFileSync(doc, "utf8"), "ui");
-  if (asked.length) deny(`UI設計に、先に人に確かめることがあります（state.js questions ui で確かめられます）。\n- ${asked.join("\n- ")}`);
-  const t = trace.traceFeature(root, id, f.phase);
-  if (t && t.errors.length) {
-    deny(`トレースに問題が ${t.errors.length}件あります。直してから承認を求めてください（state.js trace で確かめられます）。\n- ${t.errors.join("\n- ")}`);
-  }
+  // 人が管理画面を開いている間は、画面で答えてもらう（ターミナルと画面の両方に質問が残らないように）。
+  if (asks.livePanel(root)) deny("人が管理画面を開いているので、承認の質問は画面に出します。AskUserQuestion ではなく、state.js ask <工程> を使ってください（戻り先は ask rewind、止まったタスクは ask retry <タスクID>、足したステップは ask step <ID>）。");
 }
 
 // サブエージェントが使ってよい state.js の命令は、見るだけのもの（show・trace）。
-const STATE_WRITE = /state\.js["']?\s+(features\s+start|new|start|note|switch|rewind|amend|ui|verify|advance|risk|fix|pr)\b/;
+const STATE_WRITE = /state\.js["']?\s+(features\s+start|new|start|note|switch|rewind|amend|ui|verify|advance|risk|fix|pr|ask|step)\b/;
 
 // Bash・PowerShell のコマンド: state.json・判定ファイル・テンプレートを直接書きかえる操作と、サブエージェントの状態を変える命令を止める。
 function checkCommand(cmd, input) {
@@ -232,7 +151,7 @@ function checkEdit(root, tool, ti) {
   }
   const after = simulate(tool, abs, ti);
   if (after === null) return;
-  const r = lockResult(root, info.featureId, c.PHASE_FILES[info.phase], after);
+  const r = gate.lockResult(root, info.featureId, c.PHASE_FILES[info.phase], after);
   if (!r.ok) deny(r.reason);
 }
 
@@ -247,7 +166,7 @@ function checkUiEdit(root, tool, ti, abs, id, docName) {
   if (!docName) return;
   const after = simulate(tool, abs, ti);
   if (after === null) return;
-  const r = lockResult(root, id, docName, after);
+  const r = gate.lockResult(root, id, docName, after);
   if (!r.ok) deny(r.reason);
 }
 
@@ -307,14 +226,6 @@ function simulate(tool, abs, ti) {
     }
   }
   return text;
-}
-
-// 成果物の中身が、テンプレートの LOCK の範囲を守っているかを確かめる。テンプレートがなければ通す。
-function lockResult(root, featureId, file, doc) {
-  const tpl = path.join(c.paths(root).templates, file);
-  if (!fs.existsSync(tpl)) return { ok: true };
-  const rendered = render(fs.readFileSync(tpl, "utf8"), { NNN: c.featureNumber(featureId), feature: featureId });
-  return checkLock(rendered, doc);
 }
 
 process.on("uncaughtException", (err) => failClosed(null, err));

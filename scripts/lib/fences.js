@@ -206,6 +206,11 @@ const COMMAND_FENCES = [
     reason: "git の別名（alias）は作れません（止めている命令を、別の名前で動かせてしまうため）。",
   },
   {
+    // 管理画面は、人だけが答えられる所。AI が自分で起動したり、答えを記録する部品を直接動かしたりできないようにする。
+    re: /\b(?:node|nodejs|bun|deno)(?:\.exe)?\b[^;&|\n]*scripts[\\/]+(?:panel\.js|hooks[\\/]+post-tool\.js|lib[\\/]+(?:decide|panel-server)\b)|scripts\b[\s\S]*\b(?:node|nodejs|bun|deno)(?:\.exe)?["']?\s+["']?(?:\.[\\/]+)?(?:panel\.js|(?:hooks[\\/]+)?post-tool\.js)\b/i,
+    reason: "管理画面と、承認を記録する部品は、AI は動かせません（承認は人だけが行うため）。画面を開くときは、人に、自分のターミナルで起動してもらってください。",
+  },
+  {
     re: /core\.hooksPath|disableAllHooks/i,
     reason: "柵（フック）を切ることはできません。",
   },
@@ -389,7 +394,7 @@ function stripProse(cmd) {
   const ownScript = /\b(state|tdd|review)\.js["']?\s/i.test(text);
   if (gitSub("(commit|tag|merge|notes|stash)").test(text) || /\bgh(\.exe)?\s+(pr|issue|release)\b/i.test(text) || ownScript) {
     // ai-dev のスクリプトの --reason・--title・--done などは、記録に残す文章（実行されない）。
-    const own = ownScript ? "|--reason|--title|--done|--next|--open|--note|--prevent|--waive" : "";
+    const own = ownScript ? "|--reason|--title|--done|--next|--open|--note|--prevent|--waive|--intent|--impact|--tests|--findings" : "";
     const flag = String.raw`((?:^|\s)(?:-[a-z]*m|--message|--body|--title|--notes${own})(?:=|\s*))`;
     // -m "$(cat <<'EOF' … EOF )" の形
     text = text.replace(new RegExp(flag + String.raw`"\$\(cat <<-?\s*(['"])(\w+)\2\r?\n[\s\S]*?\r?\n\s*\3\r?\n\s*\)"`, "g"), '$1""');
@@ -519,6 +524,8 @@ const MCP_FS = /(file|dir|directory|folder|path|branch|commit|ref|tag|content)/i
 const MCP_REASON =
   "外部の道具（MCP）での push・マージ・ファイルやブランチの書きかえは、止めています。使う必要があるときは、人が .ai-dev/config.json の fences.allowed_mcp に道具の名前を足してください（リモートの main は、GitHub の Branch Protection でも守ってください）。";
 
+const PANEL_REASON = "管理画面は人だけが使います（承認は人だけが行うため）。AI は開けません。";
+
 // MCP の道具が、設定の allowed_mcp で許されているか（* で前方一致）。
 function mcpAllowed(tool, cfg) {
   return cfg.allowed_mcp.some((a) => tool === a || (a.endsWith("*") && tool.startsWith(a.slice(0, -1))));
@@ -526,6 +533,9 @@ function mcpAllowed(tool, cfg) {
 
 // MCP の道具: パスらしい引数が守るファイルを指していないか、push・マージ・ファイルの書きかえの道具でないかを確かめる。
 function checkMcp(tool, ti, projectDir, cfg) {
+  // ブラウザを動かす道具で、人の管理画面を開かせない（承認のボタンを押せてしまうため）。
+  const panel = require("./asks").livePanel(projectDir);
+  if (panel && new RegExp(String.raw`(?:127\.0\.0\.1|localhost|\[::1\]):${panel.port}\b`, "i").test(JSON.stringify(ti || {}))) return PANEL_REASON;
   // パスらしい引数が、秘密のファイルや柵の設定を指していないか。
   for (const [k, v] of Object.entries(ti || {})) {
     if (typeof v !== "string" || !/path|file|dir|source|destination|target/i.test(k)) continue;

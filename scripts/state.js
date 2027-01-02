@@ -21,6 +21,9 @@
 //   node state.js risk [high --reason X]   今の変更のリスク（高・低）を表示する。high で上げられる（下げられない）
 //   node state.js fix                  レビューで不合格のとき、人を待たずに実装へ戻る（3回まで）
 //   node state.js pr                   受け入れの承認のあと、PR の説明（specs/<機能ID>/pr.md）を作る
+//   node state.js ask <工程|ui|features|rewind|retry <タスクID>|step <ID>> [--note 一言] [--intent X --impact X --tests X --findings X] [--wait 秒]
+//                                      人が開いている管理画面に、承認をお願いして、答えを待つ（答えを書く命令ではない）。高リスクの plan・review は4点が要る
+//   node state.js step <ID> [--note X] 人がフローに足した、AI の作業のステップを、終わったものとして記録する
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
@@ -35,6 +38,8 @@ const verdict = require("./lib/verdict");
 const { checkRequestDoc } = require("./lib/request-check");
 const questions = require("./lib/questions");
 const features = require("./lib/features");
+const flow = require("./lib/flow");
+const asks = require("./lib/asks");
 
 // エラーを表示して、終了コード 1 で終わる。
 function fail(msg) {
@@ -106,18 +111,20 @@ function cmdNew(root, slug, fixOf) {
   // 番号は 3 けた。承認の質問やトレースが 3 けたの番号しか読めないので、1000 番は作る前に断る。
   if (max >= MAX_FEATURE) fail(`機能の番号が上限（${MAX_FEATURE}）に達しているため、新しい機能を作れません（番号は 3 けたで、使った番号は再利用しません）。続けるには、人がプロジェクトを分けるかを決めてください。`);
   const id = `${String(max + 1).padStart(3, "0")}-${slug}`;
-  state.features[id] = { phase: "request", status: "in_progress", approved: [], resume_note: null, history: [] };
+  state.features[id] = { phase: "request", status: "in_progress", approved: [], resume_note: null, history: [], created_at: new Date().toISOString() };
+  if ((state.flow_default || []).length) state.features[id].flow = structuredClone(state.flow_default);
   state.current = id;
   const dest = copyTemplate(root, id, "request");
   if (fixOf) {
     state.features[id].fix_of = fixOf;
     fs.writeFileSync(dest, seedFixRequest(fs.readFileSync(dest, "utf8"), fixOf));
   }
-  c.saveState(root, state);
-
   const config = c.loadConfig(root);
   const rule = (config.branch_rules && config.branch_rules.feature) || "feature/{NNN}-{slug}";
   const branch = rule.replace("{NNN}", id.slice(0, 3)).replace("{slug}", slug);
+  state.features[id].branch = branch;
+  c.saveState(root, state);
+
   const g = spawnSync("git", ["switch", "-c", branch], { cwd: root, encoding: "utf8" });
   const branchMsg = g.status === 0 ? `機能ブランチ ${branch} を作りました。` : `機能ブランチ ${branch} を作れませんでした: ${(g.stderr || "").trim()}`;
   console.log(`[ai-dev] 機能 ${id} を作りました。要望書: ${c.relFromRoot(root, dest)}\n[ai-dev] ${branchMsg}`);
@@ -275,6 +282,7 @@ function cmdRewind(root, args) {
   if (i < c.PHASES.indexOf("implement")) delete f.tdd;
   f.phase = target;
   f.status = "in_progress";
+  flow.reopen(f, target);
   delete f.review_check;
   delete f.rewind_pending;
   last.rewound = { to: target, reason };
@@ -346,6 +354,8 @@ function cmdAdvance(root) {
   }
   const t = trace.traceFeature(root, id, phase);
   if (t && t.errors.length) fail(`トレースに問題があります。\n- ${t.errors.join("\n- ")}`);
+  const extra = flow.blocker(f, phase);
+  if (extra) fail(extra);
   if (phase === "implement") {
     const left = tdd.remaining(f);
     if (!f.tdd || !Object.keys(f.tdd).length || left.length) fail(`終わっていないタスクがあります: ${left.join("・") || "記録なし"}`);
@@ -398,6 +408,8 @@ function cmdFix(root) {
   if ((f.fix_rounds || 0) >= 3) fail("3回直しても合格しません。止まって、人に聞いてください（承認の質問で「差し戻し」か「一時中断」を選んでもらう）。");
   f.fix_rounds = (f.fix_rounds || 0) + 1;
   f.approved = f.approved.filter((p) => p !== "implement");
+  flow.reopen(f, "implement");
+  f.history.push({ at: new Date().toISOString(), phase: "review", decision: "fix" });
   f.phase = "implement";
   delete f.review_check;
   c.saveState(root, state);
@@ -473,6 +485,8 @@ function cmdQuestions(root, kindArg) {
 function cmdShow(root) {
   const state = c.loadState(root);
   const ids = Object.keys(state.features).sort();
+  if (asks.livePanel(root)) console.log("[ai-dev] 人が管理画面を開いています。承認は state.js ask でお願いしてください。");
+  for (const r of (state.ask_results || []).filter((x) => !x.read)) console.log(`[ai-dev] 画面での答え（まだ受け取っていません。state.js ask ${r.kind}${r.target ? " " + r.target : ""} で受け取れます）: ${r.key}`);
   if (ids.length === 0) return console.log(`[ai-dev] まだ機能はありません。${features.read(root) ? "機能台帳があります（state.js features で確かめられます）。" : ""}`);
   for (const id of ids) {
     const f = state.features[id];
@@ -505,16 +519,101 @@ function cmdShow(root) {
   if (f.tdd && Object.keys(f.tdd).length) {
     console.log(`TDD の進み具合: ${Object.keys(f.tdd).sort().map((t) => `${t}=${tdd.STEP_LABELS[f.tdd[t].step].split("（")[0]}`).join(" / ")}`);
   }
+  const extra = flow.pending(f, f.phase);
+  if (extra.length) console.log(`人がフローに足したステップ（この工程で終えるもの）: ${extra.map((x) => `${x.id}「${x.title}」（${x.who}）`).join(" / ")}`);
   const nAmend = amend.count(root, state.current);
   if (nAmend) console.log(`凍結後の補足: ${nAmend}件（specs/${state.current}/amendments.md）`);
   if (f.resume_note) console.log(`中断メモ: やったこと=${f.resume_note.done || "-"} / 次=${f.resume_note.next || "-"}${f.resume_note.open_questions.length ? " / 未解決=" + f.resume_note.open_questions.join("; ") : ""}`);
   console.log(problems.length ? `確認が必要なこと:\n- ${problems.join("\n- ")}` : "ファイルの状態: 問題なし");
 }
 
+// step: 人がフローに足した、AI の作業のステップを、終わったものとして記録する。
+function cmdStep(root, args) {
+  const state = c.loadState(root);
+  const f = currentFeature(root, state);
+  const s = flow.extras(f).find((x) => x.id === args[0]);
+  if (!s) fail(`足したステップ ${args[0] || "（ID なし）"} はありません。今の機能にあるもの: ${flow.extras(f).map((x) => `${x.id}「${x.title}」`).join("・") || "なし"}`);
+  if (s.who === "人") fail(`ステップ「${s.title}」は人が行います。AI は終わったことにできません（state.js ask step ${s.id} でお願いしてください）。`);
+  const ni = args.indexOf("--note");
+  flow.finish(f, s.id, "AI", ni >= 0 ? args[ni + 1] : "");
+  f.history.push({ at: new Date().toISOString(), phase: f.phase, decision: "step", step: s.title });
+  c.saveState(root, state);
+  console.log(`[ai-dev] ステップ「${s.title}」を、終わったものとして記録しました。`);
+}
+
+const ASK_WAIT_SEC = 540;
+
+// ask: 人が開いている管理画面に、承認をお願いして、答えを待つ。答えが来たら、フックと同じ文を表示する。
+function cmdAsk(root, args) {
+  const usage = "使い方: state.js ask <工程|ui|features|rewind|retry <タスクID>|step <ID>> [--note 一言] [--wait 秒]";
+  const kind = args[0] === "design" ? "ui" : args[0];
+  if (!kind || !["features", "rewind", "retry", "step", "ui", ...c.PHASES].includes(kind)) fail(usage);
+  const withTarget = kind === "retry" || kind === "step";
+  const target = withTarget ? args[1] : null;
+  if (withTarget && (!target || target.startsWith("--"))) fail(usage);
+  let wait = ASK_WAIT_SEC;
+  let note = "";
+  const points = {};
+  for (let i = withTarget ? 2 : 1; i < args.length; i += 2) {
+    const name = args[i].replace(/^--/, "");
+    const v = (args[i + 1] || "").trim();
+    if (args[i] === "--note") note = v;
+    else if (args[i] === "--wait") wait = Number(v);
+    else if (args[i].startsWith("--") && asks.POINTS[name]) points[name] = v;
+    else fail(`知らないオプションです: ${args[i]}`);
+  }
+  if (!Number.isFinite(wait) || wait < 0) fail("--wait は秒の数で指定してください。");
+  const update = (fn) => {
+    const release = c.lockState(root);
+    try {
+      const state = c.loadState(root);
+      const r = fn(state);
+      c.saveState(root, state);
+      return r;
+    } finally {
+      release();
+    }
+  };
+  const show = (r) => console.log(r.message);
+  let ask;
+  try {
+    const first = update((state) => {
+      if (kind !== "features") currentFeature(root, state);
+      const key = kind === "features" ? asks.LIST_KEY : state.current;
+      // 前に待っていた間に答えが来ていたら、もう一度は聞かない。
+      const done = asks.takeResult(state, (x) => x.key === key && x.kind === kind && x.target === target);
+      if (done) return { done };
+      if (!asks.livePanel(root)) throw new Error("管理画面が開いていません。承認は AskUserQuestion の質問で聞いてください。");
+      return { key, ask: asks.request(root, state, { key, kind, target, note, points }) };
+    });
+    if (first.done) return show(first.done);
+    ask = first;
+  } catch (err) {
+    fail(err.message);
+  }
+  const until = Date.now() + wait * 1000;
+  for (;;) {
+    const state = c.loadState(root);
+    if ((state.ask_results || []).some((x) => x.n === ask.ask.n)) return show(update((s) => asks.takeResult(s, (x) => x.n === ask.ask.n) || { message: "[ai-dev] この答えは、もう受け取っています。" }));
+    const cur = (state.asks || {})[ask.key];
+    if (!cur || cur.n !== ask.ask.n) fail("このお願いは、新しいお願いに置きかわりました。");
+    if (!asks.livePanel(root)) {
+      update((s) => void (s.asks && s.asks[ask.key] && s.asks[ask.key].n === ask.ask.n && delete s.asks[ask.key]));
+      fail("管理画面が閉じられました。まだ答えは出ていません。承認は AskUserQuestion の質問で聞いてください。");
+    }
+    if (Date.now() >= until) {
+      console.log("[ai-dev] まだ答えが出ていません（お願いは画面に残っています）。同じ命令をもう一度実行して、続けて待ってください。答えが出るまで、先へ進まないでください。");
+      process.exitCode = 3;
+      return;
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700);
+  }
+}
+
 const [cmd, ...args] = process.argv.slice(2);
 const root = requireRoot();
 // 状態を変える命令は、並べて進めているタスクの記録と書きこみが重ならないようにする（終わると自動で放す）。
-if (["features", "new", "start", "note", "switch", "ui", "verify", "rewind", "amend", "advance", "risk", "fix", "pr"].includes(cmd)) {
+if (["features", "new", "start", "note", "switch", "ui", "verify", "rewind", "amend", "advance", "risk", "fix", "pr", "step"].includes(cmd)) {
   try {
     c.lockState(root);
   } catch (err) {
@@ -542,4 +641,6 @@ else if (cmd === "advance") cmdAdvance(root);
 else if (cmd === "risk") cmdRisk(root, args);
 else if (cmd === "fix") cmdFix(root);
 else if (cmd === "pr") cmdPr(root);
-else fail("使い方: state.js advance | risk | fix | pr | show | request-check | questions [request|ui|plan] | features [start] | new <slug> | start | ui start | verify <ID> pass|fail [--reason 理由] | note --done X --next Y [--open Q] | switch <機能ID> | trace | rewind <工程|ui> --reason X | amend <ID> --note X --reason Y");
+else if (cmd === "ask") cmdAsk(root, args);
+else if (cmd === "step") cmdStep(root, args);
+else fail("使い方: state.js ask <工程> | step <ID> | advance | risk | fix | pr | show | request-check | questions [request|ui|plan] | features [start] | new <slug> | start | ui start | verify <ID> pass|fail [--reason 理由] | note --done X --next Y [--open Q] | switch <機能ID> | trace | rewind <工程|ui> --reason X | amend <ID> --note X --reason Y");
