@@ -23,8 +23,19 @@ function emit(obj) {
   process.exit(0);
 }
 
+// 止めたときに、その理由を受け取る関数（操作ログに残すため。pre-tool.js が決める）。
+let onDeny = null;
+function setOnDeny(fn) {
+  onDeny = fn;
+}
+
 // PreToolUse で、理由をつけてツールの使用を止める。
 function deny(reason) {
+  try {
+    if (onDeny) onDeny(reason);
+  } catch {
+    // 記録できなくても、止めることは必ず行う
+  }
   emit({
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
@@ -61,4 +72,4 @@ function logError(root, err) {
   }
 }
 
-module.exports = { readInput, emit, deny, askHuman, addContext, logError };
+module.exports = { readInput, emit, deny, setOnDeny, askHuman, addContext, logError };

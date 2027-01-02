@@ -133,11 +133,28 @@ function parseCoverage(text) {
   return null;
 }
 
+// テストのコマンドの出力から、テストの数を読み取る（node --test・pytest・jest・vitest）。読めなければ null。
+function parseTestCount(text) {
+  const t = String(text || "").replace(/\x1b\[[0-9;]*m/g, "");
+  const num = (re) => {
+    const all = [...t.matchAll(re)];
+    return all.length ? Number(all[all.length - 1][1]) : null;
+  };
+  const total = num(/^(?:#|ℹ) tests (\d+)/gm) ?? num(/^\s*Tests:?\s.*?(\d+) total/gm);
+  if (total !== null) return { total, failed: num(/^(?:#|ℹ) fail (\d+)/gm) ?? num(/^\s*Tests:?\s.*?(\d+) failed/gm) ?? 0 };
+  const line = t.split(/\r?\n/).reverse().find((l) => /\b\d+ (passed|failed)\b/.test(l));
+  if (!line) return null;
+  const n = (w) => Number((line.match(new RegExp(String.raw`(\d+) ${w}`)) || [])[1] || 0);
+  return { total: n("passed") + n("failed"), failed: n("failed") };
+}
+
 // 機械チェック。errors があるとレビューを承認できない。
 function runChecks(root, featureId, f, config) {
   const errors = [];
   const warnings = [];
   const info = [];
+  let tests = null;
+  let coverage = null;
 
   const dirty = dirtyFiles(root);
   const loose = dirty.some((l) => l.startsWith("??"));
@@ -158,9 +175,13 @@ function runChecks(root, featureId, f, config) {
   const cov = config.coverage_command ? tdd.runCommand(root, config.coverage_command) : null;
   const shared = !!cov && coversTests(config) && !cov.broken && cov.code === 0;
   if (!config.test_command) errors.push("config.json の test_command が空です。");
-  else if (shared) info.push("テスト全体: 通る（カバレッジの計測と兼ねる）");
+  else if (shared) {
+    tests = parseTestCount(cov.out);
+    info.push("テスト全体: 通る（カバレッジの計測と兼ねる）");
+  }
   else {
     const r = tdd.runCommand(root, config.test_command);
+    tests = parseTestCount(r.out);
     if (r.broken) errors.push(`テストのコマンドを実行できませんでした: ${r.error || r.tail}`);
     else if (r.code !== 0) errors.push(`テスト全体が通りません（終了コード ${r.code}）:\n${r.tail}`);
     else info.push("テスト全体: 通る");
@@ -178,6 +199,7 @@ function runChecks(root, featureId, f, config) {
   if (cov) {
     const r = cov;
     const pct = r.broken ? null : parseCoverage(r.out || r.tail);
+    coverage = pct;
     if (r.broken || r.code !== 0) errors.push(`カバレッジの計測コマンドが失敗しました:\n${r.tail}`);
     else if (pct === null) warnings.push("カバレッジの数値を出力から読み取れませんでした。");
     else if (Number.isFinite(min) && pct < min) errors.push(`カバレッジが足りません: ${pct}% （基準 ${min}%）`);
@@ -199,7 +221,7 @@ function runChecks(root, featureId, f, config) {
   const exceptions = tdd.exceptions(f);
   if (exceptions.length) warnings.push(`TDD の例外を使ったタスクがあります（${[...new Set(exceptions.map((x) => x.task))].join("・")}）。テストが弱められていないかを確かめてください（下の「TDD の例外の記録」）。`);
 
-  return { errors, warnings, info, acs, findings, exceptions };
+  return { errors, warnings, info, acs, findings, exceptions, tests, coverage };
 }
 
 // AC ごとに、ID が入っているテストのファイル。tasks.md の「テストのファイル」に書いた、決まりと違う置き場所のテストも数える。
@@ -254,7 +276,9 @@ function recordChecks(root, featureId, f, r) {
   const dest = path.join(root, "specs", featureId, "review-checks.md");
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, renderChecksMd(featureId, sha, r));
-  f.review_check = { ok: r.errors.length === 0, head: sha, at: new Date().toISOString() };
+  f.review_check = { ok: r.errors.length === 0, head: sha, at: new Date().toISOString(), errors: r.errors.length, warnings: r.warnings.length, tests: r.tests || null, coverage: r.coverage ?? null };
+  // 差し戻しで review_check が消えても、あとから動きを見られるように、結果の数だけを残す。
+  f.check_runs = [...(f.check_runs || []), f.review_check].slice(-30);
   return dest;
 }
 
@@ -373,4 +397,4 @@ function writeAcceptance(root, featureId, f) {
   return { dest, auto, manual, visual, bad: auto.filter((a) => a.tests.length === 0) };
 }
 
-module.exports = { coversTests, acsWithTests, renderChecksMd, acceptanceItems, recordVerify, approvalBlocker, AUTO, MANUAL, listAcs, listVisualChecks, listFindings, unresolved, runChecks, recordChecks, checkFresh, writeAcceptance, parseCoverage, headSha, dirtyFiles };
+module.exports = { parseTestCount, coversTests, acsWithTests, renderChecksMd, acceptanceItems, recordVerify, approvalBlocker, AUTO, MANUAL, listAcs, listVisualChecks, listFindings, unresolved, runChecks, recordChecks, checkFresh, writeAcceptance, parseCoverage, headSha, dirtyFiles };

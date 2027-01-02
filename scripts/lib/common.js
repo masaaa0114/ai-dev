@@ -173,6 +173,7 @@ function saveState(root, state) {
 const LOCK_WAIT_MS = 20000;
 const LOCK_STALE_MS = 10 * 60 * 1000;
 let held = 0;
+let releaseNow = null;
 function lockState(root) {
   if (held) {
     held++;
@@ -211,13 +212,14 @@ function lockState(root) {
       // もう消えている
     }
   };
-  // 途中で process.exit しても、鍵を残さない。
-  process.once("exit", () => {
+  // 途中で process.exit しても、鍵を残さない（動き続ける画面のサーバーで何度も足さないように、登録は1回だけ）。
+  if (!releaseNow) process.once("exit", () => {
     if (held) {
       held = 1;
-      release();
+      releaseNow();
     }
   });
+  releaseNow = release;
   return release;
 }
 

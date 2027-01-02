@@ -217,7 +217,7 @@ flowchart TD
 
 | 対象 | ルール |
 | --- | --- |
-| 承認 | 記録できるのは PostToolUse フックだけ。answers の事前記入・サブエージェントからの質問は拒否 |
+| 承認 | 記録できるのは PostToolUse フックと、人が開いた管理画面だけ（どちらも `lib/decide.js`）。answers の事前記入・サブエージェントからの質問は拒否 |
 | 承認の前提 | 工程・状態の一致、LOCK 範囲、トレースのエラーなし。高リスクの plan は合格した新しい `plan-verdict.md` が必要 |
 | 「承認」の記録 | implement は全タスク完了、review は新鮮な機械チェック通過・blocker 解決済み・`review-verdict.md` 合格、acceptance は全項目合格のときだけ。記録できないときは履歴も状態も変えない |
 | 自動で進む（`advance`） | 工程・状態・LOCK・トレース・UI設計の承認。plan は判定の合格と鮮度、implement は全タスク完了、review は上の「承認」の条件。plan・review は高リスクなら止まって人の承認へ |
@@ -269,6 +269,15 @@ flowchart TD
 - `reset-base`: `back` の直後だけ、製品コードの基準を今の状態に取り直す。
 - `sync-templates`: プラグインの新しいテンプレートを準備済みプロジェクトに配る。質問集がなければ置く（あれば上書きしない）。
 
+## 9.5 管理画面（`scripts/panel.js`）
+人が自分のターミナルで起動する、このPCだけの画面。承認待ち・ダッシュボード・機能台帳・フロー・レビュー・テスト結果・操作ログ・設定の8つ。
+
+- **お願いと答え:** 画面が開いている間は、AskUserQuestion の承認の質問をフックが止め、AI は `state.js ask <工程>` で画面にお願いして待つ。答えは画面のサーバーだけが `state.json` に書く。確かめる条件（`lib/gate.js`）と記録（`lib/decide.js`）は、ターミナルの質問と同じ部品を使う。画面が閉じたら、お願いは取り消され、ターミナルの質問に戻る。
+- **読んだものだけを承認する:** 画面が受け取った文書のハッシュと、答えたときのハッシュが違えば、承認を受け付けない。高リスクの plan・review は、4点を1つずつ確かめるまで承認できない。
+- **足したステップ:** 人は、もとからのステップの間に、作業（AI・人）と承認（人）を足せる（`features[id].flow`。`flow_default` はこれから作る機能の標準）。終わるまで、その先の工程の承認・`advance` が止まる。もとからのステップは、柵とスクリプトが確かめる順番なので変えられない。過ぎた所と、受け入れの承認より後ろには足せない。差し戻すと、戻った所から後ろのステップはやり直しになる。
+- **守り:** 127.0.0.1 だけで待ち受け、Host・Origin・本文の形を確かめる。鍵は起動ごとに作り、ファイルに書かず、1回だけ使えるリンクでブラウザに渡す。AI が書いた文書は文字としてだけ出し、モックは鍵を読めない枠で開く。AI による起動・部品の直接の実行は柵が止める。
+- **残すもの:** 人が書いたコメント（`history[].comment`）、機械チェックの件数とカバレッジ（`check_runs`）、画面から動かしたテスト（`test_runs`）、画面での変更（`events`）。柵が止めた操作は `.git/ai-dev-fences.jsonl` に、道具の名前と理由だけを残す（コマンドの中身は残さない）。
+
 ## 10. config.json の主な設定
 `test_command` / `test_file_command`（red で書いたテストだけを動かす命令。例 `python -m pytest {files}`。空なら全部のテスト）/ `lint_command` / `coverage_command` / `coverage_runs_tests`（`coverage_command` が `test_command` と同じテストを全部動かし、失敗も伝えるなら `true`。レビューで二重に動かさない）/ `coverage_min`（80）/ `question_context`（AI が質問するときに見る、人が編集できるファイルの場所。既定は `docs/question-context.md`）/ `risk.high_paths`（このアプリで高リスクとする場所）/ `branch_rules`（`feature/{NNN}-{slug}`、`task/{NNN}-T-{xx}`）/ `profiles` / `phase_profiles`。`setup.js detect` が package.json や pyproject.toml から案を自動検出する。
 
@@ -297,3 +306,4 @@ PATH.md   state.json から自動生成
 - 2026-12-30: 変えるファイルが重ならないタスクを、別の作業場所で並べて進める（`max_parallel`、`tdd.js join`・`drop`、状態「合流待ち」、`state.json` の鍵）。
 - 2026-12-30: タスクを始める前からあった、git に入っていないファイルを、red・green・refactor のコミットに入れない（レビューの機械チェックは、今までどおり止めて人に確かめる）。そのファイルがあっても、タスクを並べて始められる。
 - 2026-12-30: 「やること」の `quarters.buildQuarters` のような書き方を、plan の `quarters.py` として読む。`test_file_command`・`coverage_runs_tests` の項目がない古い設定でも、単純な pytest なら同じ省き方をする。準備で pytest-xdist を見つけたら `-n auto` を付ける。
+- 2027-01-02: 管理画面を追加（`scripts/panel.js`、`state.js ask`・`step`、`[step:NNN:ID]`、フローに足すステップ、柵が止めた操作の記録）。承認の確認と記録を `lib/gate.js`・`lib/decide.js` に分け、フックと画面で同じものを使う。
