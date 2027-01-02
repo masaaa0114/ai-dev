@@ -62,7 +62,10 @@ function progress(root, state, id) {
   const list = flow.order(f);
   let now = list.findIndex((s) => s.id === baseNow(root, state, id));
   // 手前に、まだ終わっていない足したステップがあれば、そこが今いる所。
-  const extra = list.findIndex((s, i) => i < now && s.extra && !flow.isDone(f, s.id) && s.gate === f.phase);
+  // 人にお願いしている足したステップと、タスクがすべて終わったあとの実装の最後のステップも、今いる所とする。
+  const ask = (state.asks || {})[id];
+  const rest = list[now].id === "d4";
+  const extra = list.findIndex((s, i) => s.extra && !flow.isDone(f, s.id) && s.gate === f.phase && (i < now || rest || (ask && ask.kind === "step" && ask.target === s.id)));
   if (extra >= 0 && f.status !== "done") now = extra;
   const last = (phase) => f.history.filter((h) => h.phase === phase && ["approve", "auto"].includes(h.decision)).pop();
   const at = c.PHASES.indexOf(f.phase);
@@ -83,7 +86,10 @@ function goalOf(root, state, id) {
   const item = ((state.feature_list && state.feature_list.items) || []).find((x) => x.slug === id.slice(4));
   if (item) return item.goal;
   const text = editBlock(readDoc(root, id, "request.md") || "", "want").replace(/<!--[\s\S]*?-->/g, "").trim();
-  return text.split("\n")[0].replace(/^[-*・\s]+/, "").slice(0, 80);
+  // 最初の1文だけを見せる。長いときは、切ったことが分かるように「…」を付ける
+  const line = text.split("\n")[0].replace(/^[-*・\s]+/, "").replace(/`/g, "");
+  const first = line.split("。")[0];
+  return first.length > 80 ? `${first.slice(0, 79)}…` : first;
 }
 
 // 受け入れまで終わった時刻。
@@ -171,7 +177,7 @@ function phaseDays(state) {
       count[g]++;
     }
   }
-  return flow.GROUPS.map((g, i) => ({ name: g.name, days: count[i] ? Math.round((sum[i] / count[i]) * 10) / 10 : null }));
+  return flow.GROUPS.map((g, i) => ({ name: g.name, days: count[i] ? Math.round((sum[i] / count[i]) * 1e4) / 1e4 : null }));
 }
 
 const DECISIONS = { approve: "承認した", reject: "差し戻した", revise: "修正を頼んだ", pause: "一時中断にした", other: "答えた（記録は変えていない）", rewind: "戻り先を選んだ", retry: "止まったタスクに答えた", step: "足したステップを終えた", auto: "機械の確認が通り、次へ進んだ", fix: "不合格なので、実装に戻った" };

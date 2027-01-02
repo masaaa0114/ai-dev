@@ -307,6 +307,8 @@ test("集計: テストの件数・CI の結果・週ごとの完了・フェー
   assert.deepEqual([w.length, w[0].total, w[6].total, w[7].total], [8, 0, 1, 1]);
   const d = data.phaseDays({ features: { a: f } });
   assert.deepEqual([d[0].days, d[1].days, d[5].days], [2, null, 6.5]);
+  const quick = { created_at: "2026-12-01T00:00:00Z", history: [{ at: "2026-12-01T00:03:00Z", phase: "request", decision: "approve" }] };
+  assert.ok(data.phaseDays({ features: { a: quick } })[0].days > 0, "数分で終わった工程も、記録なしにしない");
 });
 
 test("GitHub の状態: リモートがないときも、止まらずに「まだ」と出る", async () => {
@@ -345,4 +347,32 @@ test("GitHub の状態: push・CI・PR・main とのずれを数える", { skip:
   gh([{ ...pr, state: "MERGED", statusCheckRollup: [{ conclusion: "SUCCESS" }] }]);
   const g = await data.github(root, ID, false);
   assert.ok(g.merged && g.cells.every((c) => c.level === "ok"));
+});
+
+test("要望の最初の1文だけを機能の説明にする", () => {
+  const root = L.lightProject();
+  const f = path.join(root, "specs", ID, "request.md");
+  const text = fs.readFileSync(f, "utf8");
+  const goal = (want) => {
+    fs.writeFileSync(f, text.replace(/(<!-- EDIT:want -->)[\s\S]*?(<!-- \/EDIT:want -->)/, (m, a, b) => `${a}\n${want}\n${b}`));
+    return data.overview(root).features.find((x) => x.id === ID).goal;
+  };
+  assert.equal(goal("`node a.js` と打つと金額が出る。端数は切り捨てる。"), "node a.js と打つと金額が出る");
+  assert.equal(goal("あ".repeat(100)), `${"あ".repeat(79)}…`);
+});
+
+test("実装の最後に足した AI の作業では、文書だけを書ける。終えるまでレビューへ進めない", () => {
+  const root = L.lightProject();
+  L.edit(root, (f) => Object.assign(f, { phase: "implement", status: "in_progress", tdd: { "001-T-01": { step: "done" } }, flow: [{ id: "x1", after: "d4", title: "README を書く", kind: "step", who: "AI" }] }));
+  const denied = (rel) => h.hook(root, "pre-tool.js", { tool_name: "Write", tool_input: { file_path: path.join(root, rel), content: "x" } }).denied;
+  assert.equal(denied("README.md"), false);
+  for (const rel of ["src/a.js", "tests/a.test.js", "CLAUDE.md", "sub/AGENTS.md", ".github/copilot-instructions.md"]) assert.equal(denied(rel), true, rel);
+  assert.equal(data.overview(root).features.find((x) => x.id === ID).nowTitle, "README を書く");
+  assert.match(flow.blocker(L.feature(root), "implement"), /README を書く/);
+  assert.equal(flow.blocker(L.feature(root), "review"), null, "レビューには持ちこさない");
+  assert.equal(h.node(root, "state.js", ["step", "x1", "--note", "書いた"]).code, 0);
+  assert.equal(denied("README.md"), true, "作業が終わったら書けない");
+  L.edit(root, (f) => Object.assign(f, { phase: "review", flow_done: {} }));
+  assert.equal(denied("README.md"), true, "レビュー中は書けない");
+  assert.deepEqual(["a1", "a2", "b1", "b5", "c4", "c5", "d4", "e3", "e4", "f1", "f2"].map(flow.gatePhase), ["request", "requirements", "requirements", "plan", "tasks", "tasks", "implement", "review", "acceptance", "acceptance", null]);
 });
